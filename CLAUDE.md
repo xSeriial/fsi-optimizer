@@ -6,6 +6,7 @@ A CFD-FEM Fluid-Solid-Interaction tool with agentic optimization loops.
 
 ## Folder Structure
 
+```
 fsi-optimizer/
 ├── CLAUDE.md # Context and architectural rules
 ├── pyproject.toml # Dependencies
@@ -18,6 +19,7 @@ fsi-optimizer/
 │   ├── mcp_server # MCP interface
 │   └── physics # Physics engines (LBM, FEM, coupler)
 └── tests # Unit and Physics validation tests (pytest)
+```
 
 ## Commands
 
