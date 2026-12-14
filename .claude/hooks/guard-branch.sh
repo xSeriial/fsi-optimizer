@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# PreToolUse: keep Claude off main/develop and enforce issue-first branch names.
+# Exit 2 + stderr message blocks the tool call.
+cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
+
+input=$(cat)
+tool=$(jq -r '.tool_name // empty' <<<"$input")
+branch=$(git branch --show-current 2>/dev/null)
+protected='^(main|develop)$'
+
+block() { echo "BLOCKED: $1" >&2; exit 2; }
+
+case "$tool" in
+  Write|Edit|MultiEdit|NotebookEdit)
+    [[ $branch =~ $protected ]] || exit 0
+    f=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
+    rel=${f#"${CLAUDE_PROJECT_DIR:-$PWD}"/}
+    case "$rel" in .claude/*|CLAUDE.md) exit 0 ;; esac  # allow bootstrapping config
+    block "'$branch' is protected. Run /start-task to create a GitHub issue and a feat/fix branch first."
+    ;;
+  Bash)
+    cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+
+    # Branch creation must be issue-first: feat|fix/<issue#>-<slug> and the issue must exist.
+    re='git[[:space:]]+(switch[[:space:]]+-[cC]|checkout[[:space:]]+-[bB]|branch)[[:space:]]+([^[:space:]-][^[:space:]]*)'
+    if [[ $cmd =~ $re ]]; then
+      name=${BASH_REMATCH[2]}
+      if [[ ! $name =~ ^(feat|fix)/([0-9]+)-[a-z0-9-]+$ ]]; then
+        block "branch '$name' must match feat|fix/<issue#>-<slug>. Create a GitHub issue first (/start-task)."
+      fi
+      n=${BASH_REMATCH[2]}
+      [[ $name =~ ^(feat|fix)/([0-9]+)- ]] && n=${BASH_REMATCH[2]}
+      gh issue view "$n" >/dev/null 2>&1 || block "GitHub issue #$n does not exist. Create it first (/start-task)."
+    fi
+
+    # Force pushes are never allowed.
+    if [[ $cmd =~ git[[:space:]]+push ]] && [[ $cmd =~ (--force|--force-with-lease|[[:space:]]-f([[:space:]]|$)) ]]; then
+      block "force push is not allowed."
+    fi
+    # Pushing to main/develop (explicit target, or bare push while on one).
+    if [[ $cmd =~ git[[:space:]]+push ]]; then
+      if [[ $cmd =~ (^|[[:space:]:])(main|develop)([[:space:]]|$) ]] || { [[ $branch =~ $protected ]] && ! [[ $cmd =~ [[:space:]]HEAD:[^[:space:]]+ ]]; }; then
+        block "do not push to main/develop. Push a feature branch and open a PR."
+      fi
+    fi
+    # History-writing commands while on a protected branch.
+    if [[ $branch =~ $protected ]] && [[ $cmd =~ git[[:space:]]+(commit|merge|rebase|cherry-pick|am|reset[[:space:]]+--hard) ]]; then
+      block "'$branch' is protected. Run /start-task first."
+    fi
+    ;;
+esac
+exit 0
