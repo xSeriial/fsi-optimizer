@@ -205,6 +205,59 @@ def test_closed_streamline_length_is_nan_without_a_bubble(sim):
     assert np.isnan(sim.closed_streamline_length())
 
 
+def test_separation_angle_ignores_the_symmetry_zero_at_the_rear_point(sim):
+    """Attached flow has u_theta = 0 at theta = 0 by symmetry; that is no separation.
+
+    Regression: this used to be reported as a separation angle of about 0 degrees.
+    """
+    _tangential_flow(sim, lambda phi: -0.01 * np.sin(phi))
+    assert np.isnan(sim.separation_angle())
+
+
+def test_separation_angle_is_nan_not_an_error_when_reversed_at_135_degrees(sim):
+    """Regression: a reversed flow at the reference angle raised an IndexError."""
+    _tangential_flow(sim, lambda phi: np.full_like(phi, 0.01))
+    assert np.isnan(sim.separation_angle())
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"diameter": 0.0},
+        {"re": 0.0},
+        {"marker_spacing": 0.0},
+        {"marker_spacing": -1.0},
+        {"u_inf": 0.0},
+        {"u_inf": 0.5},
+        {"diameter": 0.5},  # fewer than 3 markers
+        {"center": (2.0, 24.0)},  # stencil would be clipped at x = 0
+        {"center": (62.0, 24.0)},  # ... at x = nx - 1
+        {"center": (24.0, 3.0)},  # ... at y = 0
+        {"center": (24.0, 45.0)},  # ... at y = ny - 1
+    ],
+)
+def test_invalid_configurations_are_rejected(kwargs):
+    base = {"nx": 64, "ny": 48, "diameter": 8.0, "center": (24.0, 24.0)}
+    with pytest.raises(ValueError):
+        LBMIBMCylinder(**{**base, **kwargs})
+
+
+def test_cylinder_just_inside_the_margin_is_accepted():
+    # smallest marker x is 6 - 4 = 2 -> stencil starts at node 1 (on the lattice)
+    LBMIBMCylinder(nx=64, ny=48, diameter=8.0, center=(6.0, 24.0))
+
+
+def test_kernel_wrappers_return_float64_for_integer_input(sim):
+    """Integer arrays must not be silently truncated inside the numba kernels."""
+    f = np.zeros((9, sim.nx, sim.ny), dtype=np.int64)
+    f[1, 3, 3] = 1
+    assert sim.stream(f).dtype == np.float64
+    assert sim.stream(f)[1, 4, 3] == 1.0
+    assert sim.collide(f).dtype == np.float64
+    rho, mom = sim._moments(np.ones((9, sim.nx, sim.ny), dtype=np.int64))
+    assert rho.dtype == np.float64 and np.allclose(rho, 9.0)
+
+
 def _tangential_flow(sim, u_theta):
     """Sets a purely tangential flow ``u_theta(phi) e_theta`` about the cylinder."""
     x, y = np.meshgrid(np.arange(sim.nx), np.arange(sim.ny), indexing="ij")

@@ -82,7 +82,9 @@ def test_ibm_enforces_no_slip_and_opposes_the_flow():
     sim.run(400)
     rho, u = sim.macroscopic()
     st = sim._stencil()
-    assert np.abs(sim._interpolate(u, st)).max() < 0.2 * sim.u_inf
+    # With 3 multi-direct iterations the residual slip is ~0.2% of u_inf in steady
+    # state (measured 0.0022 at D=10); 1% leaves headroom but catches a regression.
+    assert np.abs(sim._interpolate(u, st)).max() < 0.01 * sim.u_inf
     fx, fy = sim.drag_lift()
     assert fx > 0  # drag acts downstream on the body
     assert abs(fy) < 0.05 * fx  # no net lift on a symmetric steady wake

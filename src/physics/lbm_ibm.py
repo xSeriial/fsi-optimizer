@@ -140,8 +140,16 @@ class LBMIBMCylinder:
         """Derives viscosity and tau, then builds markers and initial state.
 
         Raises:
-            ValueError: If the resulting relaxation time is not above 0.5.
+            ValueError: If ``diameter``, ``re`` or ``marker_spacing`` is not
+                positive, ``u_inf`` is outside (0, 0.3) (low-Mach limit), the
+                ring would have fewer than 3 markers, the relaxation time is not
+                above 0.5, or the cylinder lies within 2 cells of the lattice
+                edge (the 4x4 delta stencil would be clipped silently).
         """
+        if self.diameter <= 0 or self.re <= 0 or self.marker_spacing <= 0:
+            raise ValueError("diameter, re and marker_spacing must be positive")
+        if not 0 < self.u_inf < 0.3:
+            raise ValueError("u_inf must be in (0, 0.3) to stay in the low-Mach limit")
         self.nu = self.u_inf * self.diameter / self.re
         self.tau = 0.5 + self.nu / CS2
         if self.tau <= 0.5:
@@ -149,12 +157,26 @@ class LBMIBMCylinder:
 
         # Marker ring with ``marker_spacing`` arc-length separation.
         n = int(round(np.pi * self.diameter / self.marker_spacing))
+        if n < 3:
+            raise ValueError(f"marker ring needs at least 3 markers, got {n}")
         theta = 2 * np.pi * np.arange(n) / n
         r = self.diameter / 2
         self.markers = np.stack(
             [self.center[0] + r * np.cos(theta), self.center[1] + r * np.sin(theta)],
             axis=1,
         )
+        # The stencil spans floor(x)-1 .. floor(x)+2 and must stay on the lattice.
+        base = np.floor(self.markers).astype(np.int64)
+        if (
+            base.min() < 1
+            or base[:, 0].max() > self.nx - 3
+            or base[:, 1].max() > self.ny - 3
+        ):
+            raise ValueError(
+                "cylinder must lie at least 2 cells inside the lattice edges "
+                f"(center={self.center}, diameter={self.diameter}, "
+                f"lattice={self.nx}x{self.ny})"
+            )
         self.ds = np.pi * self.diameter / n
         self.marker_force = np.zeros((n, 2))
         self.marker_volume = self._marker_volumes()
@@ -169,7 +191,7 @@ class LBMIBMCylinder:
     # --- macroscopic fields -------------------------------------------------
     @staticmethod
     def _moments(f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        return lbm_kernels.moments(np.ascontiguousarray(f))
+        return lbm_kernels.moments(np.ascontiguousarray(f, dtype=np.float64))
 
     def macroscopic(self) -> tuple[np.ndarray, np.ndarray]:
         """Computes the macroscopic fields.
@@ -179,11 +201,8 @@ class LBMIBMCylinder:
             force-corrected velocity of shape (2, nx, ny).
         """
         rho, mom = self._moments(self.f)
-        return rho, mom / rho + 0.5 * self._grid_force(rho) / rho
-
-    def _grid_force(self, rho: np.ndarray) -> np.ndarray:
-        # The last spread force is stored for the half-step velocity correction.
-        return self._force_grid
+        # the last spread force gives the half-step velocity correction
+        return rho, mom / rho + 0.5 * self._force_grid / rho
 
     # --- immersed boundary --------------------------------------------------
     def _stencil(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -235,12 +254,13 @@ class LBMIBMCylinder:
     @staticmethod
     def _interpolate(field_: np.ndarray, st) -> np.ndarray:
         ix, iy, w = st
-        return lbm_kernels.interpolate(np.ascontiguousarray(field_), ix, iy, w)
+        field_ = np.ascontiguousarray(field_, dtype=np.float64)
+        return lbm_kernels.interpolate(field_, ix, iy, w)
 
     def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
         ix, iy, w = st
         return lbm_kernels.spread(
-            np.ascontiguousarray(marker_values),
+            np.ascontiguousarray(marker_values, dtype=np.float64),
             ix,
             iy,
             w,
@@ -262,8 +282,8 @@ class LBMIBMCylinder:
         ix, iy, w = self._stencil()
         # Target: stationary body (no-slip). dt = 1, force density = rho * a.
         force, self.marker_force = lbm_kernels.multi_direct_forcing(
-            np.ascontiguousarray(rho),
-            np.ascontiguousarray(u_star),
+            np.ascontiguousarray(rho, dtype=np.float64),
+            np.ascontiguousarray(u_star, dtype=np.float64),
             ix,
             iy,
             w,
@@ -286,7 +306,9 @@ class LBMIBMCylinder:
         if force is None:
             force = np.zeros((2, *f.shape[1:]))
         return lbm_kernels.collide(
-            np.ascontiguousarray(f), np.ascontiguousarray(force), self.tau
+            np.ascontiguousarray(f, dtype=np.float64),
+            np.ascontiguousarray(force, dtype=np.float64),
+            self.tau,
         )
 
     @staticmethod
@@ -299,7 +321,7 @@ class LBMIBMCylinder:
         Returns:
             Streamed populations, shape (9, nx, ny).
         """
-        return lbm_kernels.stream(np.ascontiguousarray(fc))
+        return lbm_kernels.stream(np.ascontiguousarray(fc, dtype=np.float64))
 
     @staticmethod
     def apply_walls(fs: np.ndarray, fc: np.ndarray) -> None:
@@ -438,6 +460,8 @@ class LBMIBMCylinder:
         else:
             slope, icpt = np.polyfit(last, np.abs(depth[last]) ** (2.0 / 3.0), 1)
             x_tip = -icpt / slope if slope < 0 else end - 0.5
+        # the tip lies between the last negative column and the first non-negative
+        x_tip = float(np.clip(x_tip, end - 1, end))
         return float(i0 + x_tip - rear) / self.diameter
 
     def separation_angle(
@@ -461,11 +485,15 @@ class LBMIBMCylinder:
 
         Returns:
             Separation angle in degrees, measured from the rear point over the
-            upper half of the cylinder, or NaN if no sign change is found.
+            upper half of the cylinder, or NaN if the flow is attached down to
+            the rear point (no separation) or not attached at 135 degrees.
         """
         _, u = self.macroscopic()
         theta = np.radians(np.linspace(0.0, 180.0, 721))
         i_ref = int(np.searchsorted(theta, np.radians(135.0)))
+        # u_theta vanishes by symmetry at the rear point itself; ignore the
+        # first 2 degrees so noise there is not mistaken for a separation point
+        i_lo = int(np.searchsorted(theta, np.radians(2.0)))
         crossings = []
         for off in offsets:
             r = self.diameter / 2 + off
@@ -475,11 +503,12 @@ class LBMIBMCylinder:
             seg = np.sin(theta) * _bilinear(u[0], x, y) - np.cos(theta) * _bilinear(
                 u[1], x, y
             )
-            seg = seg[: i_ref + 1]
-            flips = np.nonzero(seg <= 0)[0]
+            if seg[i_ref] <= 0:  # not attached at the reference angle
+                return float("nan")
+            flips = np.nonzero(seg[i_lo : i_ref + 1] <= 0)[0]
             if flips.size == 0:
                 return float("nan")
-            i = flips[-1]
+            i = i_lo + int(flips[-1])  # always < i_ref because seg[i_ref] > 0
             t = theta[i] + (0.0 - seg[i]) * (theta[i + 1] - theta[i]) / (
                 seg[i + 1] - seg[i]
             )
