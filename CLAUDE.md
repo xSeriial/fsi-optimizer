@@ -27,6 +27,10 @@ fsi-optimizer/
 - Test: `poetry run pytest`
 - Lint & Format: `poetry run ruff check --fix . && poetry run ruff format .`
 
+## Code Style
+
+- **Always use Google style docstrings** (`Args:`, `Returns:`, `Raises:`, `Attributes:`) for every module, class and public function/method, in all current and future tasks. Ruff enforces this (`D` rules, `convention = "google"`; tests are exempt).
+
 ## Git & Feature Workflow
 
 - **Never commit directly to `main` or `develop`.** Before editing anything, run `/start-task` to create a GitHub issue, then a branch `feat/<issue#>-<slug>` or `fix/<issue#>-<slug>`. Never create a branch without an issue (a hook enforces this).
