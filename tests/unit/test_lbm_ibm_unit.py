@@ -166,6 +166,45 @@ def test_recirculation_length_is_nan_without_a_crossing(sim):
     assert np.isnan(sim.recirculation_length())
 
 
+def test_closed_streamline_length_recovers_a_known_bubble_tip(sim):
+    """psi_rel = eps (eta^2 - delta(x) eta), bubble height delta -> 0 at the tip.
+
+    The depth falls off like (x_tip - x)^(3/2), as for a real recirculation zone.
+    """
+    rear = sim.center[0] + sim.diameter / 2
+    x_tip = rear + 10.4
+    x = np.arange(sim.nx)[:, None] * np.ones((1, sim.ny))
+    eta = np.abs(np.arange(sim.ny) - sim.center[1])[None, :] * np.ones((sim.nx, 1))
+    delta = 3.0 * np.sign(x_tip - x) * np.abs(x_tip - x) ** 0.75  # < 0 past the tip
+    u = np.zeros((2, sim.nx, sim.ny))
+    u[0] = 1e-4 * (2 * eta - delta)  # u_x = d psi_rel / d eta
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+    length = sim.closed_streamline_length()
+    assert length * sim.diameter == pytest.approx(10.4, abs=0.5)
+
+
+def test_closed_streamline_length_agrees_with_the_axis_stagnation_point(sim):
+    """For the same synthetic bubble the axis u_x also changes sign at the tip."""
+    rear = sim.center[0] + sim.diameter / 2
+    x_tip = rear + 10.4
+    x = np.arange(sim.nx)[:, None] * np.ones((1, sim.ny))
+    eta = np.abs(np.arange(sim.ny) - sim.center[1])[None, :] * np.ones((sim.nx, 1))
+    delta = 3.0 * np.sign(x_tip - x) * np.abs(x_tip - x) ** 0.75  # < 0 past the tip
+    u = np.zeros((2, sim.nx, sim.ny))
+    u[0] = 1e-4 * (2 * eta - delta)
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+    assert sim.closed_streamline_length() == pytest.approx(
+        sim.recirculation_length(), abs=0.5 / sim.diameter
+    )
+
+
+def test_closed_streamline_length_is_nan_without_a_bubble(sim):
+    u = np.zeros((2, sim.nx, sim.ny))
+    u[0] = 0.01
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+    assert np.isnan(sim.closed_streamline_length())
+
+
 def _tangential_flow(sim, u_theta):
     """Sets a purely tangential flow ``u_theta(phi) e_theta`` about the cylinder."""
     x, y = np.meshgrid(np.arange(sim.nx), np.arange(sim.ny), indexing="ij")

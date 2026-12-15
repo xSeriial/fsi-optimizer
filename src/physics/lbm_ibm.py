@@ -399,6 +399,47 @@ class LBMIBMCylinder:
         frac = -ux[k] / (ux[k + 1] - ux[k])
         return float(i0 + k + frac - rear) / self.diameter
 
+    def closed_streamline_length(self) -> float:
+        """Measures the recirculation bubble length from its closed streamline.
+
+        The stream function relative to the wake axis,
+        ``psi_rel(x, y) = integral of u_x dy`` from the axis upward, is negative
+        inside the recirculation bubble and zero outside. The bubble ends at the
+        last column where ``min_y psi_rel < 0``. Near the tip ``min psi_rel`` falls
+        off as the 3/2 power of the distance to it, so the tip is located by
+        extrapolating ``|min psi_rel|^(2/3)`` linearly to zero over the last three
+        negative columns. For a steady symmetric flow this agrees with
+        ``recirculation_length`` (the downstream stagnation point on the axis);
+        it is an independent check of the wake-length convention.
+
+        Returns:
+            Distance from the cylinder rear surface to the bubble tip, in cylinder
+            diameters, or NaN if there is no bubble.
+        """
+        _, u = self.macroscopic()
+        j0 = int(round(self.center[1]))
+        rear = self.center[0] + self.diameter / 2
+        i0 = int(np.ceil(rear))
+        ux = u[0, :, j0 : j0 + int(self.diameter) + 1]  # up to 1 D above the axis
+        psi = np.concatenate(
+            [np.zeros((self.nx, 1)), np.cumsum(0.5 * (ux[:, :-1] + ux[:, 1:]), axis=1)],
+            axis=1,
+        )
+        depth = psi.min(axis=1)[i0:]  # <= 0; negative inside the bubble
+        inside = depth < 0
+        if not inside.any():
+            return float("nan")
+        start = int(np.argmax(inside))
+        outside = np.nonzero(~inside[start:])[0]
+        end = start + (int(outside[0]) if outside.size else len(inside) - start)
+        last = np.arange(max(start, end - 3), end)  # last negative columns
+        if last.size < 2:
+            x_tip = end - 0.5
+        else:
+            slope, icpt = np.polyfit(last, np.abs(depth[last]) ** (2.0 / 3.0), 1)
+            x_tip = -icpt / slope if slope < 0 else end - 0.5
+        return float(i0 + x_tip - rear) / self.diameter
+
     def separation_angle(
         self, offsets: tuple[float, ...] = (1.5, 2.0, 2.5, 3.0)
     ) -> float:
