@@ -189,6 +189,7 @@ def run_case(
         "cd_std": float(cd.std()),
         "cl_mean": float(cl.mean()),
         "recirculation_length_over_d": sim.recirculation_length(),
+        "recirculation_length_streamline_over_d": sim.closed_streamline_length(),
         "separation_angle_deg": sim.separation_angle(),
         "max_mach": sim.max_mach(),
         "runtime_s": time.perf_counter() - t0,
@@ -197,6 +198,24 @@ def run_case(
         "history": [list(h) for h in history],
     }
     return sim, result
+
+
+def save_fields(sim: LBMIBMCylinder, path: Path) -> None:
+    """Saves the converged macroscopic fields so diagnostics can be redone.
+
+    Args:
+        sim: The converged simulation.
+        path: Output ``.npz`` path; holds ``rho``, ``u`` and the geometry.
+    """
+    rho, u = sim.macroscopic()
+    np.savez_compressed(
+        path,
+        rho=rho,
+        u=u,
+        center=np.array(sim.center),
+        diameter=sim.diameter,
+        u_inf=sim.u_inf,
+    )
 
 
 def save_field_image(sim: LBMIBMCylinder, path: Path) -> None:
@@ -301,11 +320,15 @@ def main() -> None:
     path.write_text(json.dumps(result, indent=2))
     image = result_path(ny, cx, ".png", **tags)
     save_field_image(sim, image)
+    fields = result_path(ny, cx, ".npz", **tags)
+    save_fields(sim, fields)
     print(
-        f"Saved {path} and {image}\n"
+        f"Saved {path}, {image} and {fields}\n"
         f"converged={result['converged']} steps={result['steps']} "
-        f"Cd={result['cd']:.3f} Lw/D={result['recirculation_length_over_d']:.2f} "
-        f"theta_s={result['separation_angle_deg']:.1f} deg"
+        f"Cd={result['cd']:.3f} "
+        f"theta_s={result['separation_angle_deg']:.1f} deg\n"
+        f"Lw/D: centre-line {result['recirculation_length_over_d']:.3f}, "
+        f"closed streamline {result['recirculation_length_streamline_over_d']:.3f}"
     )
     if args.preset == "niu2006" and int(args.re) in niu2006.REFERENCE:
         print(niu2006.format_table(int(args.re), result))
