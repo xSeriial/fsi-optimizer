@@ -28,6 +28,15 @@ def test_decimals_in_tags_are_not_mistaken_for_a_file_suffix():
     assert result_path(re=20, suffix=".png").name == "cylinder_re20.png"
 
 
+def test_a_diverged_run_aborts_instead_of_writing_nan(monkeypatch):
+    from src.physics.benchmark_cylinder import run_case
+    from src.physics.lbm_ibm import LBMIBMCylinder
+
+    monkeypatch.setattr(LBMIBMCylinder, "drag_lift", lambda self: (float("nan"), 0.0))
+    with pytest.raises(FloatingPointError, match="diverged"):
+        run_case(nx=64, ny=48, cx=24.0, diameter=8.0, max_steps=300)
+
+
 def test_niu_setup_matches_the_paper():
     s = niu2006.SETUP
     assert (s["nx"], s["ny"], s["diameter"]) == (800, 800, 20.0)

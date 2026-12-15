@@ -133,6 +133,10 @@ def run_case(
     Returns:
         A tuple ``(sim, result)``: the converged simulation and a
         JSON-serialisable dictionary with parameters and results.
+
+    Raises:
+        FloatingPointError: If the drag coefficient becomes NaN or infinite, so
+            a diverged run is never written out as a result.
     """
     from tqdm import tqdm
 
@@ -160,6 +164,10 @@ def run_case(
             fx, fy = sim.drag_lift()
             norm = 0.5 * sim.u_inf**2 * sim.diameter
             history.append((sim.step_count, fx / norm, fy / norm))
+            if not np.isfinite(history[-1][1]):
+                raise FloatingPointError(
+                    f"Cd is not finite at step {sim.step_count}: the solver diverged"
+                )
             bar.set_postfix(Cd=f"{history[-1][1]:.3f}")
             if len(history) >= 2 * n_win:
                 cd = np.array([h[1] for h in history])
