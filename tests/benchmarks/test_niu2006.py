@@ -98,6 +98,21 @@ def test_recirculation_length_vs_fdm_reference(case, request):
     assert niu2006.our_values(data)["lw"] == pytest.approx(fdm, rel=LW_REL_TOL)
 
 
+def test_wake_length_conventions_agree(case):
+    """Centre-line stagnation point and closed-streamline tip give the same length.
+
+    Both are measured from the rear surface of the cylinder. Agreement within
+    0.03 D (about 0.6 cell) shows our wake length is the length of the closed
+    recirculation bubble, so a disagreement with the FDM reference is not a
+    matter of how the length is read off the solution.
+    """
+    _, data = case
+    streamline = data.get("recirculation_length_streamline_over_d")
+    if streamline is None:
+        pytest.skip("stored result predates the closed-streamline diagnostic")
+    assert streamline == pytest.approx(data["recirculation_length_over_d"], abs=0.03)
+
+
 def test_separation_angle_vs_fdm_reference(case, request):
     re, data = case
     _mark_known_deviation(request, "theta_s", re)
