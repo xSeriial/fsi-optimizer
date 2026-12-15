@@ -146,3 +146,43 @@ def test_dense_markers_do_not_make_the_solver_diverge():
     s.run(150)
     assert np.isfinite(s.f).all()
     assert s.max_mach() < 0.3
+
+
+def test_recirculation_length_interpolates_the_zero_crossing(sim):
+    """A linear u_x profile crossing zero at a known sub-cell position."""
+    rear = sim.center[0] + sim.diameter / 2
+    x_zero = rear + 3.37
+    ux = 0.01 * (np.arange(sim.nx) - x_zero)[:, None] * np.ones((1, sim.ny))
+    u = np.zeros((2, sim.nx, sim.ny))
+    u[0] = ux
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+    assert sim.recirculation_length() == pytest.approx(3.37 / sim.diameter, abs=1e-6)
+
+
+def test_recirculation_length_is_nan_without_a_crossing(sim):
+    u = np.zeros((2, sim.nx, sim.ny))
+    u[0] = -0.01
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+    assert np.isnan(sim.recirculation_length())
+
+
+def _tangential_flow(sim, u_theta):
+    """Sets a purely tangential flow ``u_theta(phi) e_theta`` about the cylinder."""
+    x, y = np.meshgrid(np.arange(sim.nx), np.arange(sim.ny), indexing="ij")
+    phi = np.arctan2(y - sim.center[1], x - sim.center[0])
+    ut = u_theta(phi)
+    u = np.stack([-np.sin(phi) * ut, np.cos(phi) * ut])
+    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
+
+
+@pytest.mark.parametrize("theta0", [40.0, 53.8, 70.0])
+def test_separation_angle_recovers_a_known_zero_of_the_tangential_velocity(sim, theta0):
+    """u_theta < 0 (attached) for phi > theta0 and > 0 (reversed) for phi < theta0."""
+    theta0_rad = np.radians(theta0)
+    _tangential_flow(sim, lambda phi: -0.01 * (phi - theta0_rad))
+    assert sim.separation_angle() == pytest.approx(theta0, abs=0.5)
+
+
+def test_separation_angle_is_nan_for_fully_attached_flow(sim):
+    _tangential_flow(sim, lambda phi: np.full_like(phi, -0.01))
+    assert np.isnan(sim.separation_angle())
