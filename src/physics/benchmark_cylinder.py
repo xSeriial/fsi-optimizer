@@ -1,10 +1,14 @@
-"""Cylinder-in-channel benchmark at Re=40 for the LBM-IBM solver.
+"""Steady cylinder-flow benchmarks for the LBM-IBM solver.
 
-Runs the full 256x128 case to a steady state and stores the result in
-``data/benchmarks/cylinder_re40.json``. The run is slow (minutes), so the
-test suite only *reads* the stored result; regenerate it with::
+By default runs the 256x128 Re=40 case to a steady state and stores the result
+in ``data/benchmarks/cylinder_re40.json``. The run is slow (minutes), so the
+test suite only *reads* stored results; regenerate the default one with::
 
     poetry run python -m src.physics.benchmark_cylinder
+
+The set-up of Niu et al. (2006), Sec. 3.2 (800x800, D=20) is available as::
+
+    poetry run python -m src.physics.benchmark_cylinder --preset niu2006 --re 40
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.physics import lbm_ibm, lbm_kernels
+from src.physics import lbm_ibm, lbm_kernels, niu2006
 from src.physics.lbm_ibm import LBMIBMCylinder
 
 RESULT_PATH = (
@@ -48,6 +52,7 @@ def result_path(
     diameter: float = 20.0,
     u_inf: float = 0.05,
     marker_spacing: float = 1.0,
+    re: float = 40.0,
 ) -> Path:
     """Returns the output file for a given domain, cylinder size and position.
 
@@ -59,6 +64,7 @@ def result_path(
         diameter: Cylinder diameter. The default 20 adds nothing to the name.
         u_inf: Free-stream lattice velocity. The default 0.05 adds nothing.
         marker_spacing: Marker spacing. The default 1.0 adds nothing.
+        re: Reynolds number, which is part of the base name (``cylinder_re40``).
 
     Returns:
         Path of the output file; the default case maps to ``RESULT_PATH``.
@@ -72,7 +78,7 @@ def result_path(
         + ("" if cx == 64 else f"_x{cx:g}")
     )
     # Build the name in one go: with_suffix would eat a decimal like ".025".
-    return RESULT_PATH.with_name(f"cylinder_re40{tag}{suffix}")
+    return RESULT_PATH.with_name(f"cylinder_re{re:g}{tag}{suffix}")
 
 
 def run_benchmark(cx: float = 64.0, nx: int = 256, **kwargs) -> dict:
@@ -96,12 +102,13 @@ def run_case(
     diameter: float = 20.0,
     u_inf: float = 0.05,
     marker_spacing: float = 1.0,
+    re: float = 40.0,
     max_steps: int | None = None,
     chunk: int = 100,
     window: int | None = None,
     rtol: float = 2e-3,
 ) -> tuple[LBMIBMCylinder, dict]:
-    """Runs a Re=40 cylinder case until Cd is steady.
+    """Runs a cylinder case until Cd is steady.
 
     Convergence means the mean Cd of the last ``window`` steps differs from
     the mean of the preceding ``window`` steps by less than ``rtol``.
@@ -111,9 +118,10 @@ def run_case(
         cx: Cylinder centre x position in lattice units.
         nx: Lattice nodes in x (domain length).
         diameter: Cylinder diameter in lattice units.
-        u_inf: Free-stream lattice velocity. Re stays 40, so the viscosity
+        u_inf: Free-stream lattice velocity. Re is held fixed, so the viscosity
             scales with it (``nu = u_inf * D / Re``).
         marker_spacing: Arc-length spacing of the IBM markers.
+        re: Reynolds number based on ``diameter`` and ``u_inf``.
         max_steps: Hard cap on time steps. Defaults to ``20000 * s``, where
             ``s = (D / 20) * (0.05 / u_inf)``.
         chunk: Steps between Cd samples.
@@ -137,6 +145,7 @@ def run_case(
         diameter=diameter,
         u_inf=u_inf,
         marker_spacing=marker_spacing,
+        re=re,
         center=(cx, ny / 2),
     )
     n_win = window // chunk
@@ -144,7 +153,7 @@ def run_case(
     converged = False
     t0 = time.perf_counter()
 
-    with tqdm(total=max_steps, desc="Cylinder Re=40 benchmark") as bar:
+    with tqdm(total=max_steps, desc=f"Cylinder Re={re:g} benchmark") as bar:
         while sim.step_count < max_steps and not converged:
             sim.run(chunk)
             bar.update(chunk)
@@ -160,7 +169,7 @@ def run_case(
     cd = np.array([h[1] for h in history[-n_win:]])
     cl = np.array([h[2] for h in history[-n_win:]])
     result = {
-        "case": "cylinder_re40",
+        "case": f"cylinder_re{re:g}",
         "params": {
             "nx": sim.nx,
             "ny": sim.ny,
@@ -180,6 +189,7 @@ def run_case(
         "cd_std": float(cd.std()),
         "cl_mean": float(cl.mean()),
         "recirculation_length_over_d": sim.recirculation_length(),
+        "separation_angle_deg": sim.separation_angle(),
         "max_mach": sim.max_mach(),
         "runtime_s": time.perf_counter() - t0,
         "source_sha256": source_hash(),
@@ -219,7 +229,7 @@ def save_field_image(sim: LBMIBMCylinder, path: Path) -> None:
     ax.set_xlabel("x / D")
     ax.set_ylabel("y / D")
     ax.set_title(
-        f"Re=40 cylinder, {sim.nx}x{sim.ny}, step {sim.step_count}  "
+        f"Re={sim.re:g} cylinder, {sim.nx}x{sim.ny}, step {sim.step_count}  "
         f"(Cd={sim.drag_coefficient():.2f}, Lw/D={sim.recirculation_length():.2f})",
         loc="left",
         fontsize=10,
@@ -237,12 +247,18 @@ def main() -> None:
     Takes optional ``--diameter`` (the domain and cylinder position then scale
     to 12.8 D x 6.4 D with the cylinder at 3.2 D) and ``--nx``/``--ny``/``--cx``
     to override the domain size and cylinder x explicitly. ``--u-inf`` and
-    ``--marker-spacing`` change the lattice velocity (Re stays 40) and the IBM
-    marker density, for sensitivity studies.
+    ``--marker-spacing`` change the lattice velocity (Re is held fixed) and the
+    IBM marker density, for sensitivity studies. ``--re`` sets the Reynolds
+    number and ``--max-steps`` the step cap. ``--preset niu2006`` selects the
+    40 D x 40 D, 800 x 800 domain of Niu et al. (2006) with the cylinder at 2L/5
+    and prints a comparison with their Table 2 (use with ``--re 20`` or ``40``).
     """
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preset", choices=["niu2006"], help="named set-up")
+    parser.add_argument("--re", type=float, default=40.0, help="Reynolds number")
+    parser.add_argument("--max-steps", type=int, help="cap on time steps")
     parser.add_argument("--diameter", type=float, default=20.0, help="cylinder D")
     parser.add_argument("--u-inf", type=float, default=0.05, help="lattice velocity")
     parser.add_argument(
@@ -253,9 +269,16 @@ def main() -> None:
     parser.add_argument("--cx", type=float, help="cylinder centre x (default 3.2 D)")
     args = parser.parse_args()
     d = args.diameter
-    nx = args.nx or int(round(12.8 * d))
-    ny = args.ny or int(round(6.4 * d))
-    cx = args.cx if args.cx is not None else 3.2 * d
+    nx, ny, cx, max_steps = args.nx, args.ny, args.cx, args.max_steps
+    if args.preset == "niu2006":
+        d = niu2006.SETUP["diameter"]
+        nx = nx or niu2006.SETUP["nx"]
+        ny = ny or niu2006.SETUP["ny"]
+        cx = cx if cx is not None else niu2006.SETUP["cx"]
+        max_steps = max_steps or niu2006.SETUP["max_steps"]
+    nx = nx or int(round(12.8 * d))
+    ny = ny or int(round(6.4 * d))
+    cx = cx if cx is not None else 3.2 * d
     sim, result = run_case(
         nx=nx,
         ny=ny,
@@ -263,12 +286,15 @@ def main() -> None:
         diameter=d,
         u_inf=args.u_inf,
         marker_spacing=args.marker_spacing,
+        re=args.re,
+        max_steps=max_steps,
     )
     tags = {
         "nx": nx,
         "diameter": d,
         "u_inf": args.u_inf,
         "marker_spacing": args.marker_spacing,
+        "re": args.re,
     }
     path = result_path(ny, cx, **tags)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,8 +304,11 @@ def main() -> None:
     print(
         f"Saved {path} and {image}\n"
         f"converged={result['converged']} steps={result['steps']} "
-        f"Cd={result['cd']:.3f} Lw/D={result['recirculation_length_over_d']:.2f}"
+        f"Cd={result['cd']:.3f} Lw/D={result['recirculation_length_over_d']:.2f} "
+        f"theta_s={result['separation_angle_deg']:.1f} deg"
     )
+    if args.preset == "niu2006" and int(args.re) in niu2006.REFERENCE:
+        print(niu2006.format_table(int(args.re), result))
 
 
 if __name__ == "__main__":
