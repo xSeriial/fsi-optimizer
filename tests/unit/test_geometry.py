@@ -18,6 +18,7 @@ def test_outline_ccw_and_area(g):
     o = g.outline(2048)
     assert polygon_area(o) > 0
     assert g.area() == pytest.approx(polygon_area(g.outline(4096)))
+    assert g.area() <= np.ptp(o[:, 0]) * np.ptp(o[:, 1]) + 1e-9
 
 
 @pytest.mark.parametrize("g", SHAPES, ids=lambda g: type(g).__name__)
@@ -33,7 +34,7 @@ def test_sdf_sign_matches_outline(g):
 @pytest.mark.parametrize("g", SHAPES, ids=lambda g: type(g).__name__)
 def test_markers_arclength_and_normals(g):
     m = g.markers(1.0)
-    closed = np.vstack([g.outline(4096)] * 1)
+    closed = g.outline(4096)
     perim = np.linalg.norm(np.diff(np.vstack([closed, closed[:1]]), axis=0), axis=1)
     assert m.ds.sum() == pytest.approx(perim.sum())
     assert np.allclose(np.linalg.norm(m.normals, axis=1), 1.0)
@@ -86,6 +87,20 @@ def test_sdf_grid_marks_interior():
     assert (d <= 0).sum() == pytest.approx(np.pi * 25, rel=0.1)
 
 
+def test_naca_placement_angle_sign():
+    g = NACA4.from_code("0012", 100.0)
+    nose_up = g.placed((0.0, 0.0), -np.deg2rad(10)).outline(2000)
+    le = nose_up[np.argmin(nose_up[:, 0])]
+    assert le[1] > 0  # leading edge raised: positive angle of attack
+    nose_down = g.placed((0.0, 0.0), np.deg2rad(10)).outline(2000)
+    assert nose_down[np.argmin(nose_down[:, 0])][1] < 0
+
+
+def test_naca_area_matches_thickness_integral():
+    g = NACA4.from_code("0012", 100.0)
+    assert g.area() == pytest.approx(0.0822 * 100.0**2, rel=0.01)
+
+
 def test_dict_round_trip():
     for g in SHAPES:
         assert Geometry.from_dict(g.to_dict()) == g
@@ -100,6 +115,9 @@ def test_dict_round_trip():
         lambda: NACA4(0.02, 0.0, 0.12, 10),
         lambda: NACA4.from_code("12", 10),
         lambda: Geometry.from_dict({"type": "Nope"}),
+        lambda: Geometry.from_dict({"type": "Cylinder"}),
+        lambda: Geometry.from_dict({"type": "Cylinder", "diameter": 1, "x": 2}),
+        lambda: Geometry.from_dict({"type": ["Cylinder"]}),
         lambda: Cylinder(2).markers(0),
         lambda: Cylinder(0.5).markers(1.0),
     ],
