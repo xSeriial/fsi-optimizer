@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,9 +25,12 @@ import numpy as np
 from src.physics import ibm, lbm_ibm, lbm_kernels, niu2006
 from src.physics.lbm_ibm import LBMIBMCylinder
 
-RESULT_PATH = (
-    Path(__file__).resolve().parents[2] / "data" / "benchmarks" / "cylinder_re40.json"
+# Override with FSI_BENCHMARK_DIR (e.g. ``benchmarks`` for the tracked results).
+RESULT_DIR = Path(
+    os.environ.get("FSI_BENCHMARK_DIR")
+    or Path(__file__).resolve().parents[2] / "data" / "benchmarks"
 )
+RESULT_PATH = RESULT_DIR / "cylinder_re40.json"
 
 
 def source_hash() -> str:
