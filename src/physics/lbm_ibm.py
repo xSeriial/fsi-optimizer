@@ -505,21 +505,89 @@ class LBMIBMCylinder(LBMIBMSolver):
         )
         self.diameter = diameter
         self.center = center
-        n = int(round(np.pi * diameter / marker_spacing))
-        if n < 3:
-            raise ValueError(f"marker ring needs at least 3 markers, got {n}")
-        theta = 2 * np.pi * np.arange(n) / n
-        ring = np.stack([np.cos(theta), np.sin(theta)], axis=1)
-        markers = MarkerSet(
-            points=np.asarray(center) + 0.5 * diameter * ring,
-            normals=ring,
-            ds=np.full(n, np.pi * diameter / n),
-            reference_length=diameter,
-            centroid=np.asarray(center, dtype=float),
-        )
+        self._ring_size()  # validate the marker count before placing anything
         # regularization 0 and the exact ring keep the original calibration
         self._body_id = self.add_body(
-            Cylinder(diameter), center, marker_set=markers, regularization=0.0
+            Cylinder(diameter),
+            center,
+            marker_set=self._ring(center),
+            regularization=0.0,
+        )
+
+    def _ring_size(self) -> int:
+        """Counts the markers of the ring.
+
+        Returns:
+            The number of markers.
+
+        Raises:
+            ValueError: If the ring would have fewer than 3 markers.
+        """
+        n = int(round(np.pi * self.diameter / self.marker_spacing))
+        if n < 3:
+            raise ValueError(f"marker ring needs at least 3 markers, got {n}")
+        return n
+
+    def _ring(self, center: tuple[float, float]) -> MarkerSet:
+        """Builds the exact ring of markers around ``center``.
+
+        Args:
+            center: Cylinder centre ``(x, y)``.
+
+        Returns:
+            The marker set with uniform arc length.
+        """
+        n = self._ring_size()
+        theta = 2 * np.pi * np.arange(n) / n
+        ring = np.stack([np.cos(theta), np.sin(theta)], axis=1)
+        return MarkerSet(
+            points=np.asarray(center) + 0.5 * self.diameter * ring,
+            normals=ring,
+            ds=np.full(n, np.pi * self.diameter / n),
+            reference_length=self.diameter,
+            centroid=np.asarray(center, dtype=float),
+        )
+
+    def move_body(
+        self, body_id: int, position: tuple[float, float], angle: float = 0.0
+    ) -> None:
+        """Moves the cylinder; the exact marker ring and calibration are kept.
+
+        Args:
+            body_id: Id of the cylinder body.
+            position: New cylinder centre ``(x, y)``.
+            angle: Ignored; a circle is rotation invariant.
+
+        Raises:
+            KeyError: If ``body_id`` is not the cylinder.
+            ValueError: If the new position is too close to the lattice edge;
+                the cylinder then stays where it was.
+        """
+        if body_id != self._body_id:
+            raise KeyError(body_id)
+        self.bodies[body_id] = ImmersedBody(
+            Cylinder(self.diameter).placed(position),
+            self.nx,
+            self.ny,
+            self.marker_spacing,
+            0.0,
+            self._ring(position),
+        )
+        self._packed = None
+        self.center = (float(position[0]), float(position[1]))
+
+    def remove_body(self, body_id: int) -> None:
+        """Rejects removal: the wrapper always owns exactly one cylinder.
+
+        Args:
+            body_id: Id of a body.
+
+        Raises:
+            ValueError: Always; use ``LBMIBMSolver`` for a variable body set.
+        """
+        raise ValueError(
+            "LBMIBMCylinder always keeps its cylinder; use LBMIBMSolver to "
+            "add and remove bodies"
         )
 
     @property
