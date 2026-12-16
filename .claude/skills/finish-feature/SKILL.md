@@ -5,7 +5,7 @@ description: Run final tests, trigger an isolated subagent code review, and open
 
 # Finish Feature & Open PR
 
-1. Extract the issue number `N` from the branch name (`^(feat|fix)/N-`). Verify it with `gh issue view N`. If there is no issue, stop and tell the user.
+1. Extract the issue number `N` from the branch name (`^(feat|fix)/N-`). Verify it with `gh api repos/{owner}/{repo}/issues/N` (GET only; it must exist and not be a pull request). If there is no issue, stop and tell the user.
 2. Ensure all changes are committed atomically via `/atomic-commit` and `git status` is clean.
 3. Run the full test suite (`poetry run pytest`). Fix any failures before proceeding.
 4. Spawn the `pr-reviewer` subagent to inspect the full diff against the base branch (`develop` if it exists, otherwise `main`).
