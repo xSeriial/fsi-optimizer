@@ -30,7 +30,9 @@ case "$tool" in
       fi
       n=${BASH_REMATCH[2]}
       [[ $name =~ ^(feat|fix)/([0-9]+)- ]] && n=${BASH_REMATCH[2]}
-      gh issue view "$n" >/dev/null 2>&1 || block "GitHub issue #$n does not exist. Create it first (/start-task)."
+      # REST (not `gh issue view`, which needs GraphQL); the issues endpoint also
+      # returns pull requests, which carry a `pull_request` field and are rejected.
+      gh api "repos/{owner}/{repo}/issues/$n" --jq 'select(.pull_request == null) | .number' 2>/dev/null | grep -qx "$n" || block "GitHub issue #$n does not exist. Create it first (/start-task)."
     fi
 
     # Force pushes are never allowed.

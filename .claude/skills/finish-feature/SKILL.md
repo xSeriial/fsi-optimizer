@@ -5,13 +5,13 @@ description: Run final tests, trigger an isolated subagent code review, and open
 
 # Finish Feature & Open PR
 
-1. Extract the issue number `N` from the branch name (`^(feat|fix)/N-`). Verify it with `gh issue view N`. If there is no issue, stop and tell the user.
+1. Extract the issue number `N` from the branch name (`^(feat|fix)/N-`). Verify it with `gh api repos/{owner}/{repo}/issues/N` (GET only; it must exist and not be a pull request). If there is no issue, stop and tell the user.
 2. Ensure all changes are committed atomically via `/atomic-commit` and `git status` is clean.
 3. Run the full test suite (`poetry run pytest`). Fix any failures before proceeding.
 4. Spawn the `pr-reviewer` subagent to inspect the full diff against the base branch (`develop` if it exists, otherwise `main`).
 5. Fix any critical bugs, missing edge cases, or security issues flagged by `pr-reviewer`, creating a clean atomic commit for any fixes.
 6. Push the current branch to origin (`git push -u origin HEAD`).
-7. Use the GitHub CLI (`gh pr create`) to open a Pull Request targeting `develop` (or `main` if `develop` does not exist) with:
+7. Open a Pull Request via REST (`gh pr create` needs GraphQL, which Claude Code sessions block): `gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=<develop|main> -f body=... --jq .html_url`. Target `develop` (or `main` if `develop` does not exist). The body must contain:
    - A clear summary of what changed and why.
    - `Closes #N` on its own line.
    - A list of the atomic commits included.
