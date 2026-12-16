@@ -226,3 +226,6 @@ __marimo__/
 
 # Local object store & state (benchmark results etc.)
 /data/
+
+# Large benchmark field dumps (JSON and PNG results are tracked)
+/benchmarks/*.npz
