@@ -74,7 +74,8 @@ class MarkerSet:
         normals: Outward unit normals, shape (n, 2).
         ds: Arc length associated with each marker, shape (n,).
         reference_length: Length used to normalise force coefficients.
-        centroid: Body reference point in the same frame as ``points``.
+        centroid: Body reference point (not the area centroid) in the same frame
+            as ``points``.
     """
 
     points: np.ndarray
@@ -169,9 +170,13 @@ class Geometry(ABC):
         """
         params = dict(data)
         name = params.pop("type", None)
-        if name not in Geometry._registry:
+        cls = Geometry._registry.get(name) if isinstance(name, str) else None
+        if cls is None:
             raise ValueError(f"unknown geometry type {name!r}")
-        return Geometry._registry[name](**params)  # type: ignore[call-arg]
+        try:
+            return cls(**params)  # type: ignore[call-arg]
+        except TypeError as exc:
+            raise ValueError(f"invalid parameters for {name}: {exc}") from exc
 
     def markers(self, spacing: float = 1.0) -> MarkerSet:
         """Resamples the outline into equally spaced IBM markers.
@@ -217,7 +222,9 @@ class Geometry(ABC):
         Args:
             position: World position of the body reference point.
             angle: Counter-clockwise rotation in radians about the reference
-                point (for an airfoil, a positive angle is nose-up).
+                point. For a body facing the +x flow (e.g. an airfoil) a positive
+                angle pitches the nose down, so use ``-alpha`` for an angle of
+                attack ``alpha``.
 
         Returns:
             The placed geometry.

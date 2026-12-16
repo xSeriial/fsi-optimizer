@@ -14,8 +14,9 @@ class NACA4(Geometry):
     """A NACA 4-digit airfoil with a closed trailing edge.
 
     The reference point is the quarter-chord point, so the leading edge sits at
-    ``x = -chord / 4`` and the trailing edge at ``x = 3 * chord / 4``. Angle of
-    attack is set by the placement angle.
+    ``x = -chord / 4`` and the trailing edge at ``x = 3 * chord / 4``. A placement
+    angle of ``-alpha`` gives an angle of attack ``alpha`` (positive angles
+    pitch the nose down).
 
     Attributes:
         m: Maximum camber as a fraction of the chord (first digit / 100).
