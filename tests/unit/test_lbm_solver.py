@@ -83,3 +83,33 @@ def test_cylinder_wrapper_uses_the_solver_and_matches_coefficients():
     sim.run(50)
     cd, _ = sim.force_coefficients(0)
     assert cd == pytest.approx(sim.drag_coefficient())
+
+
+def test_cylinder_move_keeps_exact_ring_and_updates_center():
+    kw = dict(nx=96, ny=48, diameter=8.0)
+    sim = LBMIBMCylinder(**kw, center=(32.0, 24.0))
+    sim.move_body(0, (40.0, 20.0))
+    fresh = LBMIBMCylinder(**kw, center=(40.0, 20.0))
+    assert sim.center == (40.0, 20.0)
+    assert np.array_equal(sim.markers, fresh.markers)
+    assert np.array_equal(sim.marker_volume, fresh.marker_volume)
+    sim.run(20)
+    assert np.isfinite(sim.f).all()
+
+
+def test_cylinder_move_out_of_bounds_leaves_it_in_place():
+    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    before = sim.markers.copy()
+    with pytest.raises(ValueError, match="inside the lattice"):
+        sim.move_body(0, (2.0, 24.0))
+    assert sim.center == (32.0, 24.0)
+    assert np.array_equal(sim.markers, before)
+    with pytest.raises(KeyError):
+        sim.move_body(5, (40.0, 24.0))
+
+
+def test_cylinder_cannot_be_removed():
+    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    with pytest.raises(ValueError, match="always keeps"):
+        sim.remove_body(0)
+    assert len(sim.markers) > 0
