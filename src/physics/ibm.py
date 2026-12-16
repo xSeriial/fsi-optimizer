@@ -13,7 +13,21 @@ from __future__ import annotations
 import numpy as np
 
 from src.geometry.base import MarkerSet, PlacedGeometry
-from src.physics.lbm_ibm import peskin_delta
+
+
+def peskin_delta(r: np.ndarray) -> np.ndarray:
+    """Evaluates Peskin's 4-point regularised 1D delta function.
+
+    Args:
+        r: Distances in lattice units between a marker and grid nodes.
+
+    Returns:
+        Delta weights with the same shape as ``r``; zero for ``|r| >= 2``.
+    """
+    a = np.abs(r)
+    inner = (3 - 2 * a + np.sqrt(np.maximum(1 + 4 * a - 4 * a**2, 0))) / 8
+    outer = (5 - 2 * a - np.sqrt(np.maximum(-7 + 12 * a - 4 * a**2, 0))) / 8
+    return np.where(a <= 1, inner, np.where(a <= 2, outer, 0.0))
 
 
 def build_stencil(
@@ -116,6 +130,7 @@ class ImmersedBody:
         ny: int,
         spacing: float = 1.0,
         regularization: float = 0.01,
+        marker_set: MarkerSet | None = None,
     ) -> None:
         """Builds markers, stencil and volumes for a placed geometry.
 
@@ -126,6 +141,8 @@ class ImmersedBody:
             spacing: Target marker arc-length spacing in lattice cells.
             regularization: Tikhonov weight for the volume calibration; use 0
                 to reproduce the legacy scalar calibration.
+            marker_set: Optional precomputed world-frame markers that replace the
+                resampling of ``placed`` (used to reproduce an exact legacy ring).
 
         Raises:
             ValueError: If the body is too small for ``spacing`` or lies within
@@ -134,7 +151,7 @@ class ImmersedBody:
         self.placed = placed
         self.nx, self.ny, self.spacing = nx, ny, spacing
         self.regularization = regularization
-        self.marker_set: MarkerSet = placed.markers(spacing)
+        self.marker_set: MarkerSet = marker_set or placed.markers(spacing)
         self.validate_inside()
         self.stencil = build_stencil(self.marker_set.points, nx, ny)
         self.marker_volume = calibrate_volumes(
