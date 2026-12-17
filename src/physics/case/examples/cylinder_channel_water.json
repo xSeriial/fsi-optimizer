@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "cylinder_channel_water",
+  "domain": {"length": 0.22, "height": 0.041},
+  "fluid": {"preset": "water"},
+  "inflow": {"velocity": 0.002, "profile": "parabolic"},
+  "boundaries": {"top": "no_slip", "bottom": "no_slip"},
+  "bodies": [
+    {
+      "name": "cylinder",
+      "geometry": {"type": "Cylinder", "diameter": 0.01},
+      "position": [0.02, 0.02],
+      "structure": {
+        "material": {"name": "pla"},
+        "supports": [{"type": "ClampCircle", "radius": 0.002}]
+      }
+    }
+  ],
+  "numerics": {"cells_per_length": 20, "u_lattice": 0.05}
+}
