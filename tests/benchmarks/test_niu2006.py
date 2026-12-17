@@ -58,13 +58,15 @@ def test_case_uses_the_papers_setup(case):
     assert p["re"] == re
     assert (p["nx"], p["ny"], p["diameter"]) == (s["nx"], s["ny"], s["diameter"])
     assert p["center_x"] == s["cx"]
+    assert p["center_y"] == (p["ny"] - 1) / 2  # channel centreline
     assert p["blockage"] == pytest.approx(1 / 40)  # 40 D x 40 D domain
 
 
 def test_reached_steady_state(case):
     _, data = case
     assert data["converged"]
-    assert abs(data["cl_mean"]) < 0.02 * data["cd"]
+    # The body sits on the centreline, so the case is mirror-symmetric (Cl ~ 1e-14).
+    assert abs(data["cl_mean"]) < 1e-6 * data["cd"]
     assert data["max_mach"] < 0.3
 
 

@@ -117,7 +117,8 @@ def run_case(
     the mean of the preceding ``window`` steps by less than ``rtol``.
 
     Args:
-        ny: Lattice nodes in y (cylinder stays centred; blockage = D / ny).
+        ny: Lattice nodes in y (the cylinder sits on the channel centreline
+            ``(ny - 1) / 2``; blockage = D / ny).
         cx: Cylinder centre x position in lattice units.
         nx: Lattice nodes in x (domain length).
         diameter: Cylinder diameter in lattice units.
@@ -153,7 +154,7 @@ def run_case(
         u_inf=u_inf,
         marker_spacing=marker_spacing,
         re=re,
-        center=(cx, ny / 2),
+        center=(cx, (ny - 1) / 2),  # the walls sit on rows 0 and ny-1
     )
     n_win = window // chunk
     history: list[tuple[int, float, float]] = []  # (step, Cd, Cl)
@@ -192,6 +193,7 @@ def run_case(
             "marker_spacing": sim.marker_spacing,
             "blockage": sim.diameter / sim.ny,
             "center_x": cx,
+            "center_y": sim.center[1],
             "outlet_distance_over_d": (sim.nx - cx) / sim.diameter,
         },
         "steps": sim.step_count,

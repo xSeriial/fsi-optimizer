@@ -46,6 +46,7 @@ def test_benchmark_used_the_specified_case(result):
     p = result["params"]
     assert (p["nx"], p["ny"]) == (256, 128)
     assert p["re"] == 40.0
+    assert p["center_y"] == (p["ny"] - 1) / 2  # channel centreline
 
 
 def test_benchmark_reached_steady_state(result):
@@ -58,7 +59,8 @@ def test_drag_coefficient_matches_literature(result):
 
 
 def test_lift_vanishes_for_symmetric_steady_wake(result):
-    assert abs(result["cl_mean"]) < 0.02 * result["cd"]
+    # on the centreline the wake is exactly symmetric (~1e-14 at generation)
+    assert abs(result["cl_mean"]) < 1e-6 * result["cd"]
 
 
 def test_recirculation_length_matches_literature(result):
