@@ -19,6 +19,7 @@ import numpy as np
 from tqdm import tqdm
 
 from src.physics.coupling.config import CouplingConfig, StructureSpec
+from src.physics.coupling.events import Phase, ProgressCallback, ProgressEvent
 from src.physics.coupling.monitor import SteadyStateMonitor
 from src.physics.coupling.result import BodyCouplingResult, CouplingResult
 from src.physics.coupling.transfer import ForceAccumulator, body_loads
@@ -120,22 +121,60 @@ class OneWayCoupler:
         _, forces = self.loads(body_id)
         return self._solve(body_id, forces)
 
-    def run(self, progress: bool = False) -> CouplingResult:
+    def run(
+        self,
+        progress: bool = False,
+        on_progress: ProgressCallback | None = None,
+        field_every: int = 10,
+    ) -> CouplingResult:
         """Runs spin-up, load averaging and the structural solves.
 
         Args:
             progress: Whether to show progress bars.
+            on_progress: Optional callback receiving a ``ProgressEvent`` after
+                every spin-up chunk and averaging sample, before the structural
+                solves and at the end.
+            field_every: Attach the velocity field to every ``field_every``-th
+                event (0: never). The final event always carries the result.
 
         Returns:
             The coupled result.
 
         Raises:
-            ValueError: If no body is attached.
+            ValueError: If no body is attached or ``field_every`` is negative.
             FloatingPointError: If a force becomes non-finite.
         """
         if not self.structures:
             raise ValueError("attach at least one body before run()")
+        if field_every < 0:
+            raise ValueError("field_every must be >= 0")
         cfg, sim, ids = self.config, self.sim, list(self.structures)
+        count = 0
+
+        def emit(
+            phase: Phase,
+            coeffs: dict,
+            converged: bool,
+            u: np.ndarray | None = None,
+            result: CouplingResult | None = None,
+        ) -> None:
+            nonlocal count
+            if on_progress is None:
+                return
+            with_field = field_every > 0 and count % field_every == 0
+            if with_field and u is None:
+                u = sim.macroscopic()[1]
+            event = ProgressEvent(
+                phase=phase,
+                step=sim.step_count,
+                coefficients=coeffs,
+                converged=converged,
+                index=count,
+                u=u if with_field else None,
+                result=result,
+            )
+            on_progress(event)
+            count += 1
 
         # 1) spin-up until steady
         monitor = SteadyStateMonitor(cfg.window, cfg.chunk, cfg.rtol)
@@ -146,6 +185,7 @@ class OneWayCoupler:
             bar.update(cfg.chunk)
             coeffs = {i: sim.force_coefficients(i) for i in ids}
             converged = monitor.update(sim.step_count, coeffs)
+            emit("spin_up", coeffs, converged)
         bar.close()
         spin_up = sim.step_count
         if not converged:
@@ -164,16 +204,22 @@ class OneWayCoupler:
         n_samples = cfg.average_steps // cfg.sample_every
         for _ in tqdm(range(n_samples), desc="averaging", disable=not progress):
             sim.run(cfg.sample_every)
-            u_sum += sim.macroscopic()[1]
+            u_now = sim.macroscopic()[1]
+            u_sum += u_now
             snapshot = (sim.step_count - spin_up) % cfg.snapshot_every == 0
+            coeffs = {}
             for i in ids:
                 _, forces = self.loads(i)
                 acc[i].add(forces)
-                coeff_sum[i] += sim.force_coefficients(i)
+                coeffs[i] = sim.force_coefficients(i)
+                coeff_sum[i] += coeffs[i]
                 if snapshot:
                     snaps[i].append((sim.step_count, forces))
+            emit("averaging", coeffs, converged, u_now)
 
         # 3) structural solves
+        final = {i: sim.force_coefficients(i) for i in ids}
+        emit("structure", final, converged)
         rho, u = sim.macroscopic()
         result = CouplingResult(
             config=cfg.to_dict(),
@@ -190,6 +236,7 @@ class OneWayCoupler:
         for i in ids:
             cd, cl = coeff_sum[i] / n_samples
             result.bodies[i] = self._body_result(i, acc[i].mean(), snaps[i], cd, cl)
+        emit("done", final, converged, u, result)
         return result
 
     def _body_result(
@@ -203,17 +250,20 @@ class OneWayCoupler:
         """Solves the mean and snapshot loads and collects the body result."""
         mean = self._solve(body_id, mean_forces)
         vm_env = mean.von_mises.copy()
+        eps_env = mean.equivalent_strain.copy()
         u_env = np.linalg.norm(mean.displacement, axis=1)
         snap_rows = []
         for step, forces in snapshots:
             r = self._solve(body_id, forces)
             vm_env = np.maximum(vm_env, r.von_mises)
+            eps_env = np.maximum(eps_env, r.equivalent_strain)
             u_env = np.maximum(u_env, np.linalg.norm(r.displacement, axis=1))
             snap_rows.append(
                 {
                     "step": step,
                     "max_von_mises_pa": r.max_von_mises,
                     "max_displacement_m": r.max_displacement,
+                    "max_equivalent_strain": r.max_equivalent_strain,
                     "safety_factor": r.safety_factor,
                 }
             )
@@ -235,6 +285,7 @@ class OneWayCoupler:
             peak={
                 "max_von_mises_pa": peak_vm,
                 "max_displacement_m": float(u_env.max()),
+                "max_equivalent_strain": float(eps_env.max()),
                 "min_safety_factor": (
                     None
                     if yield_strength is None
@@ -252,6 +303,8 @@ class OneWayCoupler:
             von_mises=mean.von_mises,
             von_mises_envelope=vm_env,
             displacement_envelope=u_env,
+            strain=mean.strain,
+            strain_envelope=eps_env,
             snapshot_steps=np.array([s for s, _ in snapshots], dtype=np.int64),
             snapshot_loads=(
                 np.stack([f for _, f in snapshots])

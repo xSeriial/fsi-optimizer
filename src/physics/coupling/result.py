@@ -12,6 +12,11 @@ A saved result is a directory with
 
 Lattice fields are in lattice units, indexed ``[x, y]``; body arrays are SI in
 the body frame (m, N/m, Pa). ``CouplingResult.load`` restores a saved result.
+
+Schema history: version 2 added the body arrays ``strain`` and
+``strain_envelope``. Version 1 files still load: their strain is derived from
+the stored stress, and their strain envelope falls back to the equivalent
+strain of the mean load (a lower bound).
 """
 
 from __future__ import annotations
@@ -24,7 +29,8 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMAS = (1, 2)
 
 
 def _json_safe(value: Any) -> Any:
@@ -57,9 +63,10 @@ class BodyCouplingResult:
         mean_summary: ``FEMResult.to_dict`` of the mean-load solution.
         peak: Peak values over the snapshots and the mean solution:
             ``max_von_mises_pa``, ``max_displacement_m``,
-            ``min_safety_factor``.
+            ``max_equivalent_strain`` and ``min_safety_factor``.
         snapshots: Per snapshot ``step``, ``max_von_mises_pa``,
-            ``max_displacement_m`` and ``safety_factor``.
+            ``max_displacement_m``, ``max_equivalent_strain`` and
+            ``safety_factor``.
         marker_points: Marker positions in m, body frame, shape (p, 2).
         marker_loads: Mean marker loads in N (as ``force_mean``), body frame,
             shape (p, 2).
@@ -74,6 +81,10 @@ class BodyCouplingResult:
             and snapshots in m, shape (n,).
         snapshot_steps: Step of every snapshot, shape (s,).
         snapshot_loads: Marker loads of every snapshot, shape (s, p, 2).
+        strain: Mean-load strain ``[exx, eyy, gxy]`` (engineering shear),
+            shape (n, 3).
+        strain_envelope: Nodal maximum equivalent strain over mean and
+            snapshots, shape (n,).
     """
 
     ARRAYS: ClassVar[tuple[str, ...]] = (
@@ -90,6 +101,8 @@ class BodyCouplingResult:
         "displacement_envelope",
         "snapshot_steps",
         "snapshot_loads",
+        "strain",
+        "strain_envelope",
     )
 
     body_id: int
@@ -115,6 +128,8 @@ class BodyCouplingResult:
     displacement_envelope: np.ndarray
     snapshot_steps: np.ndarray
     snapshot_loads: np.ndarray
+    strain: np.ndarray
+    strain_envelope: np.ndarray
 
     def to_dict(self) -> dict[str, Any]:
         """Summarises the scalar results.
@@ -235,7 +250,7 @@ class CouplingResult:
         """
         src = Path(directory)
         summary = json.loads((src / "summary.json").read_text())
-        if summary.get("schema_version") != SCHEMA_VERSION:
+        if summary.get("schema_version") not in SUPPORTED_SCHEMAS:
             raise ValueError(
                 f"unsupported schema_version {summary.get('schema_version')!r}"
             )
@@ -244,6 +259,8 @@ class CouplingResult:
         bodies = {}
         for b in summary["bodies"]:
             i = int(b["body_id"])
+            if summary["schema_version"] == 1:
+                _upgrade_v1_body(arrays, i, b["spec"])
             bodies[i] = BodyCouplingResult(
                 body_id=i,
                 geometry=b["geometry"],
@@ -269,5 +286,26 @@ class CouplingResult:
             u_mean=arrays["u_mean"],
             solid_mask=arrays["solid_mask"],
             bodies=bodies,
-            schema_version=summary["schema_version"],
+            schema_version=SCHEMA_VERSION,
         )
+
+
+def _upgrade_v1_body(arrays: dict[str, np.ndarray], i: int, spec: dict) -> None:
+    """Derives the strain arrays that schema version 1 did not store.
+
+    Args:
+        arrays: The loaded NPZ arrays; updated in place.
+        i: Body id.
+        spec: ``StructureSpec.to_dict`` of the body.
+    """
+    from src.physics.fem import Material
+    from src.physics.fem.elements import equivalent_strain
+
+    material = Material.from_dict(spec["material"])
+    mode = spec.get("mode", "plane_strain")
+    d_inv = np.linalg.inv(material.elasticity_matrix(mode))
+    strain = arrays[f"body{i}.stress"] @ d_inv.T
+    arrays[f"body{i}.strain"] = strain
+    arrays[f"body{i}.strain_envelope"] = equivalent_strain(
+        strain, material.poisson_ratio, mode == "plane_strain"
+    )

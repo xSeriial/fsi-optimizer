@@ -125,3 +125,25 @@ def test_attach_and_run_errors():
     far = StructureSpec(get_material("pla"), (ClampCircle(center=(50.0, 0.0)),))
     with pytest.raises(ValueError, match="no mesh node"):
         coupler.attach(body, far)
+
+
+def test_schema_v1_files_still_load(short_run, tmp_path):
+    _, result = short_run
+    run = result.save(tmp_path / "v1")
+    summary = json.loads((run / "summary.json").read_text())
+    summary["schema_version"] = 1
+    (run / "summary.json").write_text(json.dumps(summary))
+    with np.load(run / "fields.npz") as npz:
+        arrays = {
+            k: npz[k]
+            for k in npz.files
+            if not k.endswith(("strain", "strain_envelope"))
+        }
+    np.savez_compressed(run / "fields.npz", **arrays)
+    loaded = CouplingResult.load(run)
+    assert loaded.schema_version == SCHEMA_VERSION == 2
+    body, ref = loaded.bodies[0], result.bodies[0]
+    np.testing.assert_allclose(
+        body.strain, ref.strain, atol=1e-9 * np.abs(ref.strain).max()
+    )
+    assert np.all(body.strain_envelope <= ref.strain_envelope * (1 + 1e-9))
