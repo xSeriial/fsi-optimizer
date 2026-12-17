@@ -120,5 +120,53 @@ def test_overlap_error_names_the_body_ids(solver):
     b = solver.add_body(Cylinder(10.0), (60.0, 32.0))
     solver.remove_body(0)
     c = solver.add_body(Cylinder(10.0), (30.0, 32.0))
-    with pytest.raises(ValueError, match=rf"bodies {b} and {c}|bodies {c} and {b}"):
+    with pytest.raises(ValueError, match=rf"bodies {b} and {c} are closer"):
         solver.move_body(c, (50.0, 32.0))
+
+
+def test_cylinder_wrapper_rejects_extra_bodies():
+    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    with pytest.raises(ValueError, match="exactly one cylinder"):
+        sim.add_body(Cylinder(8.0), (70.0, 24.0))
+    assert set(sim.bodies) == {0}
+
+
+def test_changing_the_body_set_clears_the_stored_force(solver):
+    a = solver.add_body(Cylinder(10.0), (30.0, 32.0))
+    solver.run(10)
+    assert np.abs(solver._force_grid).max() > 0
+    solver.move_body(a, (40.0, 32.0))
+    assert not solver._force_grid.any()
+    solver.run(5)
+    solver.remove_body(a)
+    assert not solver._force_grid.any()
+    rho, u = solver.macroscopic()
+    assert np.allclose(u, solver._moments(solver.f)[1] / rho)
+
+
+def test_add_body_with_precomputed_markers_and_regularization(solver):
+    from src.geometry import MarkerSet
+
+    ring = Cylinder(10.0).markers(1.0)
+    pts = ring.points + [30.0, 32.0]
+    ms = MarkerSet(pts, ring.normals, ring.ds, 10.0, np.array([30.0, 32.0]))
+    a = solver.add_body(Cylinder(10.0), (30.0, 32.0), marker_set=ms, regularization=0.0)
+    assert np.array_equal(solver.bodies[a].markers, pts)
+    assert solver.bodies[a].regularization == 0.0
+    b = solver.add_body(Cylinder(10.0), (60.0, 32.0))
+    assert solver.bodies[b].regularization == solver.regularization
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"l_ref": 0.0},
+        {"re": -1.0},
+        {"marker_spacing": 0.0},
+        {"u_inf": 0.0},
+        {"u_inf": 0.3},
+    ],
+)
+def test_solver_validates_inputs(kwargs):
+    with pytest.raises(ValueError):
+        LBMIBMSolver(nx=64, ny=48, **kwargs)
