@@ -33,6 +33,9 @@ CASE = {
     "re": 100.0,
     "u_inf": 0.05,
     "x_quarter_chord": 96.0,
+    # The walls sit on the node rows 0 and ny-1, so the channel centreline is at
+    # (ny - 1) / 2; a body at ny / 2 breaks the mirror symmetry by half a cell.
+    "y_center": 63.5,
 }
 
 
@@ -106,7 +109,7 @@ def run_case(
     )
     body = sim.add_body(
         NACA4.from_code("0012", c["chord"]),
-        (c["x_quarter_chord"], c["ny"] / 2),
+        (c["x_quarter_chord"], c["y_center"]),
         -np.deg2rad(alpha),
     )
     n_win = window // chunk
