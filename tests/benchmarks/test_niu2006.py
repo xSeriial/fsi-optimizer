@@ -58,6 +58,7 @@ def test_case_uses_the_papers_setup(case):
     assert p["re"] == re
     assert (p["nx"], p["ny"], p["diameter"]) == (s["nx"], s["ny"], s["diameter"])
     assert p["center_x"] == s["cx"]
+    assert p["center_y"] == (p["ny"] - 1) / 2  # channel centreline
     assert p["blockage"] == pytest.approx(1 / 40)  # 40 D x 40 D domain
 
 
