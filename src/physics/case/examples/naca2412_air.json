@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "name": "naca2412_air",
+  "domain": {"length": 0.6, "height": 0.3},
+  "fluid": {"preset": "air"},
+  "inflow": {"velocity": 20.0, "profile": "uniform"},
+  "boundaries": {"top": "free_slip", "bottom": "free_slip", "outlet": "zero_gradient"},
+  "bodies": [
+    {
+      "name": "wing",
+      "geometry": {"type": "NACA4", "m": 0.02, "p": 0.4, "t": 0.12, "chord": 0.1},
+      "position": [0.2, 0.15],
+      "angle_of_attack": 5.0,
+      "structure": {
+        "material": {"name": "aluminium_6061_t6"},
+        "supports": [{"type": "ClampCircle", "radius": 0.005}],
+        "mode": "plane_strain",
+        "thickness": 1.0
+      }
+    }
+  ],
+  "numerics": {
+    "cells_per_length": 40,
+    "u_lattice": 0.05,
+    "re_override": 100,
+    "run": {"max_steps": 20000}
+  }
+}
