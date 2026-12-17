@@ -11,17 +11,19 @@ The bands are of two kinds (the linearity and mirror tolerances were chosen
 after the first results, with the margins stated below):
 
 Physical limits:
-    * a symmetric foil at 0 deg has no lift (|Cl| < 2% of Cd);
+    * a symmetric foil at 0 deg has no lift;
     * lift grows with incidence, with a slope between 0 and the thin-airfoil
       limit 2 pi per radian (viscosity lowers it at this Reynolds number);
     * lift is close to linear up to 8 deg: Cl(8) / Cl(4) within 15% of 2;
     * drag grows with incidence.
 
 Numerical tolerances:
-    * +alpha and -alpha are mirror images up to the lattice discretisation (the
-      rotated marker ring samples the grid differently). At generation the
-      mismatch was 0.9% in Cl and below 0.1% in Cd; the bands (5% and 3%) leave
-      a margin of several times that.
+    * The foil sits on the channel centreline ``(ny - 1) / 2``, where the lattice,
+      the walls and the marker ring are exactly mirror symmetric. Cl(0 deg) and
+      the mirror mismatch of +-alpha were then ~1e-14 at generation, so the
+      bands are 1e-6 (room for another summation order only). A foil half a cell
+      off the centreline (``ny / 2``) shows ~1% instead.
+    * the linearity band (15%) was chosen after the first results.
 """
 
 import json
@@ -63,6 +65,7 @@ def test_cases_use_the_specified_set_up(results):
             CASE["chord"],
             CASE["re"],
         )
+        assert p["y_center"] == (p["ny"] - 1) / 2  # channel centreline
 
 
 def test_all_cases_reached_steady_state(results):
@@ -74,13 +77,13 @@ def test_all_cases_reached_steady_state(results):
 
 def test_symmetric_foil_at_zero_incidence_has_no_lift(results):
     r = results[0.0]
-    assert abs(r["cl"]) < 0.02 * r["cd"]
+    assert abs(r["cl"]) < 1e-6 * r["cd"]
 
 
 def test_plus_minus_alpha_are_mirror_images(results):
     up, down = results[4.0], results[-4.0]
-    assert abs(up["cl"] + down["cl"]) < 0.05 * up["cl"]
-    assert up["cd"] == pytest.approx(down["cd"], rel=0.03)
+    assert abs(up["cl"] + down["cl"]) < 1e-6 * up["cl"]
+    assert up["cd"] == pytest.approx(down["cd"], rel=1e-6)
 
 
 def test_lift_grows_with_incidence_below_the_thin_airfoil_slope(results):
