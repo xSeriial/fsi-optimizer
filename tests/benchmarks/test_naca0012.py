@@ -1,0 +1,90 @@
+"""Benchmark: NACA0012 at Re=100, checked for symmetry and trends.
+
+The simulations take seconds each but are *not* run here: these tests read
+``data/benchmarks/naca0012_re100_a<alpha>.json`` and skip when a result is
+missing. Generate or refresh them with::
+
+    poetry run python -m src.physics.benchmark_airfoil
+
+There is no literature value to compare with, so these are consistency checks
+whose bands were fixed from the physics, not tuned to pass:
+    * a symmetric foil at 0 deg has no lift (|Cl| < 2% of Cd);
+    * +alpha and -alpha give opposite Cl (5%) and equal Cd (3%);
+    * the lift slope lies between 2 and the thin-airfoil limit 2 pi per radian
+      (viscosity lowers it at this Reynolds number);
+    * drag grows with incidence.
+"""
+
+import json
+import warnings
+
+import numpy as np
+import pytest
+
+from src.physics.benchmark_airfoil import ALPHAS, CASE, result_path
+from src.physics.benchmark_cylinder import source_hash
+
+
+@pytest.fixture(scope="module")
+def results() -> dict[float, dict]:
+    out = {}
+    for alpha in ALPHAS:
+        path = result_path(alpha)
+        if not path.exists():
+            pytest.skip(
+                f"No stored benchmark at {path}. "
+                "Run: poetry run python -m src.physics.benchmark_airfoil"
+            )
+        out[alpha] = json.loads(path.read_text())
+    if any(r["source_sha256"] != source_hash() for r in out.values()):
+        warnings.warn(
+            "The solver sources changed since the airfoil benchmarks were "
+            "generated; rerun `python -m src.physics.benchmark_airfoil`.",
+            stacklevel=1,
+        )
+    return out
+
+
+def test_cases_use_the_specified_set_up(results):
+    for alpha, r in results.items():
+        p = r["params"]
+        assert r["alpha_deg"] == alpha
+        assert (p["nx"], p["ny"], p["chord"], p["re"]) == (
+            CASE["nx"],
+            CASE["ny"],
+            CASE["chord"],
+            CASE["re"],
+        )
+
+
+def test_all_cases_reached_steady_state(results):
+    for r in results.values():
+        assert r["converged"]
+        assert r["cd_std"] < 0.01 * r["cd"]
+        assert r["cl_std"] < 0.01 * r["cd"]
+
+
+def test_symmetric_foil_at_zero_incidence_has_no_lift(results):
+    r = results[0.0]
+    assert abs(r["cl"]) < 0.02 * r["cd"]
+
+
+def test_plus_minus_alpha_are_mirror_images(results):
+    up, down = results[4.0], results[-4.0]
+    assert abs(up["cl"] + down["cl"]) < 0.05 * up["cl"]
+    assert up["cd"] == pytest.approx(down["cd"], rel=0.03)
+
+
+def test_lift_grows_with_incidence_at_a_viscous_slope(results):
+    cl = [results[a]["cl"] for a in sorted(results)]
+    assert all(np.diff(cl) > 0)
+    slope = (results[4.0]["cl"] - results[-4.0]["cl"]) / np.deg2rad(8.0)
+    assert 2.0 < slope < 2 * np.pi
+
+
+def test_drag_grows_with_incidence(results):
+    assert results[0.0]["cd"] < results[4.0]["cd"] < results[8.0]["cd"]
+
+
+def test_flow_stays_in_the_low_mach_regime(results):
+    assert all(r["max_mach"] < 0.3 for r in results.values())
