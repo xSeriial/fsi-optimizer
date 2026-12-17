@@ -20,6 +20,8 @@ set-up, boundary conditions and diagnostics.
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 import numpy as np
 from tqdm import tqdm
 
@@ -564,15 +566,12 @@ class LBMIBMCylinder(LBMIBMSolver):
             centroid=np.asarray(center, dtype=float),
         )
 
-    def add_body(self, *args, **kwargs) -> int:
+    def add_body(self, *args, **kwargs) -> NoReturn:
         """Rejects extra bodies: the wrapper owns exactly one cylinder.
 
         Args:
             *args: Ignored.
             **kwargs: Ignored.
-
-        Returns:
-            Never returns.
 
         Raises:
             ValueError: Always; use ``LBMIBMSolver`` for several bodies.
@@ -595,6 +594,10 @@ class LBMIBMCylinder(LBMIBMSolver):
             KeyError: If ``body_id`` is not the cylinder.
             ValueError: If the new position is too close to the lattice edge;
                 the cylinder then stays where it was.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
         """
         if body_id != self._body_id:
             raise KeyError(body_id)
