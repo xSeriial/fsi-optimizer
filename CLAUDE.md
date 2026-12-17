@@ -11,7 +11,7 @@ fsi-optimizer/
 ├── CLAUDE.md # Context and architectural rules
 ├── pyproject.toml # Dependencies
 ├── README.md # Basic Project information and status
-├── data # Git-ignored local object store & state
+├── data # Local object store & state (git-ignored, except tracked data/benchmarks results)
 ├── src
 │   ├── agents # Orchestration and evals of optimization agents
 │   ├── engine # System-design layer (Async and persistance)

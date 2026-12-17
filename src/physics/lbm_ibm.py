@@ -1,9 +1,11 @@
-"""2D D2Q9 lattice Boltzmann solver with a Lagrangian immersed-boundary cylinder.
+"""2D D2Q9 lattice Boltzmann solver with Lagrangian immersed-boundary bodies.
 
-Flow past a circular cylinder in a 256x128 channel at Re = 40.
+``LBMIBMSolver`` runs a channel flow with any number of parametric bodies
+(``src.geometry``) placed in the fluid; ``LBMIBMCylinder`` is the single-cylinder
+case (256x128 channel at Re = 40 by default) with its wake diagnostics.
 
 * Fluid: D2Q9 BGK lattice Boltzmann with Guo forcing (lattice units, dx=dt=1).
-* Body: a ring of Lagrangian marker points enforcing no-slip through the
+* Bodies: Lagrangian marker points enforcing no-slip through the
   multi-direct-forcing immersed boundary method (Uhlmann 2005 / Luo et al.),
   using Peskin's 4-point regularised delta function for interpolation and
   force spreading.
@@ -18,12 +20,15 @@ set-up, boundary conditions and diagnostics.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from typing import NoReturn
 
 import numpy as np
 from tqdm import tqdm
 
+from src.geometry import Cylinder, Geometry, MarkerSet
 from src.physics import lbm_kernels
+from src.physics.ibm import ImmersedBody, check_no_overlap
+from src.physics.ibm import peskin_delta as peskin_delta  # re-export
 
 # D2Q9 lattice ---------------------------------------------------------------
 C = np.array(
@@ -51,21 +56,6 @@ def equilibrium(rho: np.ndarray, u: np.ndarray) -> np.ndarray:
     return W[:, None, None] * rho[None] * (1 + cu + 0.5 * cu**2 - usq[None])
 
 
-def peskin_delta(r: np.ndarray) -> np.ndarray:
-    """Evaluates Peskin's 4-point regularised 1D delta function.
-
-    Args:
-        r: Distances in lattice units between a marker and grid nodes.
-
-    Returns:
-        Delta weights with the same shape as ``r``; zero for ``|r| >= 2``.
-    """
-    a = np.abs(r)
-    inner = (3 - 2 * a + np.sqrt(np.maximum(1 + 4 * a - 4 * a**2, 0))) / 8
-    outer = (5 - 2 * a - np.sqrt(np.maximum(-7 + 12 * a - 4 * a**2, 0))) / 8
-    return np.where(a <= 1, inner, np.where(a <= 2, outer, 0.0))
-
-
 def _bilinear(field: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Bilinearly interpolates a lattice field at fractional positions.
 
@@ -88,105 +78,204 @@ def _bilinear(field: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     )
 
 
-@dataclass
-class LBMIBMCylinder:
-    """Flow past a circular cylinder, LBM + immersed boundary.
+class LBMIBMSolver:
+    """Channel flow past one or more immersed bodies, LBM + immersed boundary.
 
     All quantities are in lattice units. ``re`` fixes the viscosity through
-    ``nu = u_inf * diameter / re``.
+    ``nu = u_inf * l_ref / re``. Bodies are added with ``add_body`` and are
+    identified by an integer id.
 
     Attributes:
         nx: Lattice nodes in x.
         ny: Lattice nodes in y.
-        re: Reynolds number based on ``diameter`` and ``u_inf``.
-        diameter: Cylinder diameter.
+        re: Reynolds number based on ``l_ref`` and ``u_inf``.
+        l_ref: Reference length that fixes the viscosity.
         u_inf: Free-stream velocity (keep well below 0.577 for low Mach).
-        center: Cylinder centre ``(x, y)``.
         ibm_iterations: Number of multi-direct-forcing iterations per step.
         marker_spacing: Target arc-length spacing of the markers in lattice
-            units (1.0 means one marker per lattice cell along the surface).
+            units.
+        regularization: Tikhonov weight of the marker volume calibration.
         nu: Kinematic viscosity (derived).
         tau: BGK relaxation time (derived).
+        bodies: Immersed bodies by id.
         f: Particle populations, shape (9, nx, ny).
-        markers: Lagrangian marker positions, shape (n, 2).
-        ds: Arc length associated with each marker.
-        marker_volume: Calibrated Lagrangian volume weight of each marker, shape
-            (n,), chosen so that interpolating a spread constant returns it.
-        marker_force: Force density applied to the fluid at each marker.
         post_collision: Post-collision populations of the latest step.
         step_count: Number of steps taken so far.
     """
 
-    nx: int = 256
-    ny: int = 128
-    re: float = 40.0
-    diameter: float = 20.0
-    u_inf: float = 0.05
-    center: tuple[float, float] = (64.0, 64.0)
-    ibm_iterations: int = 3
-    marker_spacing: float = 1.0
+    def __init__(
+        self,
+        nx: int = 256,
+        ny: int = 128,
+        re: float = 40.0,
+        u_inf: float = 0.05,
+        l_ref: float = 20.0,
+        ibm_iterations: int = 3,
+        marker_spacing: float = 1.0,
+        regularization: float = 0.01,
+    ) -> None:
+        """Derives viscosity and tau and initialises a uniform flow.
 
-    nu: float = field(init=False)
-    tau: float = field(init=False)
-    f: np.ndarray = field(init=False, repr=False)
-    markers: np.ndarray = field(init=False, repr=False)  # (n, 2)
-    ds: float = field(init=False)  # marker arc length
-    marker_volume: np.ndarray = field(init=False, repr=False)  # (n,)
-    post_collision: np.ndarray = field(init=False, repr=False)
-    marker_force: np.ndarray = field(init=False, repr=False)  # (n, 2) force on fluid
-    step_count: int = field(init=False, default=0)
-
-    def __post_init__(self) -> None:
-        """Derives viscosity and tau, then builds markers and initial state.
+        Args:
+            nx: Lattice nodes in x.
+            ny: Lattice nodes in y.
+            re: Reynolds number based on ``l_ref`` and ``u_inf``.
+            u_inf: Free-stream velocity.
+            l_ref: Reference length that fixes the viscosity.
+            ibm_iterations: Multi-direct-forcing iterations per step.
+            marker_spacing: Target marker arc-length spacing.
+            regularization: Tikhonov weight of the marker volume calibration.
 
         Raises:
-            ValueError: If ``diameter``, ``re`` or ``marker_spacing`` is not
-                positive, ``u_inf`` is outside (0, 0.3) (low-Mach limit), the
-                ring would have fewer than 3 markers, the relaxation time is not
-                above 0.5, or the cylinder lies within 2 cells of the lattice
-                edge (the 4x4 delta stencil would be clipped silently).
+            ValueError: If ``l_ref``, ``re`` or ``marker_spacing`` is not
+                positive, ``u_inf`` is outside (0, 0.3) (low-Mach limit), or the
+                relaxation time is not above 0.5.
         """
-        if self.diameter <= 0 or self.re <= 0 or self.marker_spacing <= 0:
-            raise ValueError("diameter, re and marker_spacing must be positive")
-        if not 0 < self.u_inf < 0.3:
+        if l_ref <= 0 or re <= 0 or marker_spacing <= 0:
+            raise ValueError("l_ref, re and marker_spacing must be positive")
+        if not 0 < u_inf < 0.3:
             raise ValueError("u_inf must be in (0, 0.3) to stay in the low-Mach limit")
-        self.nu = self.u_inf * self.diameter / self.re
+        self.nx, self.ny, self.re, self.u_inf = nx, ny, re, u_inf
+        self.l_ref = l_ref
+        self.ibm_iterations = ibm_iterations
+        self.marker_spacing = marker_spacing
+        self.regularization = regularization
+        self.nu = u_inf * l_ref / re
         self.tau = 0.5 + self.nu / CS2
         if self.tau <= 0.5:
             raise ValueError("tau must exceed 0.5")
+        self.bodies: dict[int, ImmersedBody] = {}
+        self._geometries: dict[int, Geometry] = {}
+        self._next_id = 0
+        self._packed: tuple | None = None  # () when there are no bodies
+        self._force_grid = np.zeros((2, nx, ny))
+        self.step_count = 0
+        self.reset()
 
-        # Marker ring with ``marker_spacing`` arc-length separation.
-        n = int(round(np.pi * self.diameter / self.marker_spacing))
-        if n < 3:
-            raise ValueError(f"marker ring needs at least 3 markers, got {n}")
-        theta = 2 * np.pi * np.arange(n) / n
-        r = self.diameter / 2
-        self.markers = np.stack(
-            [self.center[0] + r * np.cos(theta), self.center[1] + r * np.sin(theta)],
-            axis=1,
+    # --- bodies -------------------------------------------------------------
+    def add_body(
+        self,
+        geometry: Geometry,
+        position: tuple[float, float],
+        angle: float = 0.0,
+        *,
+        marker_set: MarkerSet | None = None,
+        regularization: float | None = None,
+    ) -> int:
+        """Places a body in the fluid domain.
+
+        Args:
+            geometry: The body shape in its own frame.
+            position: Lattice position of the body reference point.
+            angle: Counter-clockwise rotation in radians (see
+                ``Geometry.placed``).
+            marker_set: Optional precomputed world-frame markers that replace the
+                resampling of the geometry.
+            regularization: Volume calibration weight for this body; defaults to
+                the solver's.
+
+        Returns:
+            The id of the new body.
+
+        Raises:
+            ValueError: If the body is too close to the lattice edge or to
+                another body.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
+        """
+        reg = self.regularization if regularization is None else regularization
+        body = ImmersedBody(
+            geometry.placed(position, angle),
+            self.nx,
+            self.ny,
+            self.marker_spacing,
+            reg,
+            marker_set,
         )
-        # The stencil spans floor(x)-1 .. floor(x)+2 and must stay on the lattice.
-        base = np.floor(self.markers).astype(np.int64)
-        if (
-            base.min() < 1
-            or base[:, 0].max() > self.nx - 3
-            or base[:, 1].max() > self.ny - 3
-        ):
-            raise ValueError(
-                "cylinder must lie at least 2 cells inside the lattice edges "
-                f"(center={self.center}, diameter={self.diameter}, "
-                f"lattice={self.nx}x{self.ny})"
-            )
-        self.ds = np.pi * self.diameter / n
-        self.marker_force = np.zeros((n, 2))
-        self.marker_volume = self._marker_volumes()
+        body_id = self._next_id
+        check_no_overlap([*self.bodies.values(), body], ids=[*self.bodies, body_id])
+        self._next_id += 1
+        self.bodies[body_id] = body
+        self._geometries[body_id] = geometry
+        self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
+        return body_id
+
+    def move_body(
+        self, body_id: int, position: tuple[float, float], angle: float = 0.0
+    ) -> None:
+        """Re-places an existing body; the fluid state is kept.
+
+        Args:
+            body_id: Id returned by ``add_body``.
+            position: New lattice position of the reference point.
+            angle: New counter-clockwise rotation in radians.
+
+        Raises:
+            KeyError: If ``body_id`` is unknown.
+            ValueError: If the new placement leaves the lattice or overlaps
+                another body; the body then stays where it was.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
+        """
+        old = self.bodies[body_id]
+        body = ImmersedBody(
+            self._geometries[body_id].placed(position, angle),
+            self.nx,
+            self.ny,
+            self.marker_spacing,
+            old.regularization,
+        )
+        others = {i: b for i, b in self.bodies.items() if i != body_id}
+        check_no_overlap([*others.values(), body], ids=[*others, body_id])
+        self.bodies[body_id] = body
+        self._packed = None
         self._force_grid = np.zeros((2, self.nx, self.ny))
 
+    def remove_body(self, body_id: int) -> None:
+        """Removes a body.
+
+        Args:
+            body_id: Id returned by ``add_body``.
+
+        Raises:
+            KeyError: If ``body_id`` is unknown.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
+        """
+        del self.bodies[body_id]
+        del self._geometries[body_id]
+        self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
+
+    def solid_mask(self) -> np.ndarray:
+        """Marks the lattice nodes inside any body.
+
+        Returns:
+            Boolean array of shape (nx, ny).
+        """
+        mask = np.zeros((self.nx, self.ny), dtype=bool)
+        for body in self.bodies.values():
+            mask |= body.solid_mask()
+        return mask
+
+    def reset(self) -> None:
+        """Resets the fluid to the uniform free stream and clears forces."""
         rho = np.ones((self.nx, self.ny))
         u = np.zeros((2, self.nx, self.ny))
         u[0] = self.u_inf
         self.f = equilibrium(rho, u)
         self.post_collision = self.f
+        self._force_grid = np.zeros((2, self.nx, self.ny))
+        self.step_count = 0
+        for body in self.bodies.values():
+            body.marker_force[:] = 0.0
 
     # --- macroscopic fields -------------------------------------------------
     @staticmethod
@@ -205,72 +294,33 @@ class LBMIBMCylinder:
         return rho, mom / rho + 0.5 * self._force_grid / rho
 
     # --- immersed boundary --------------------------------------------------
-    def _stencil(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Builds the 4x4 interpolation stencil around each marker.
+    def _pack(self) -> tuple:
+        """Concatenates the stencils of all bodies for the kernels.
 
         Returns:
-            A tuple ``(ix, iy, weights)``, each of shape (n, 4, 4): the node
-            indices (clipped to the lattice) and the delta weights.
+            ``(ix, iy, w, vol, slices)`` where ``slices`` maps each body id to
+            its marker range, or an empty tuple if there are no bodies.
         """
-        base = np.floor(self.markers).astype(np.int64)
-        off = np.arange(-1, 3)
-        ix = base[:, 0, None] + off[None]  # (n, 4)
-        iy = base[:, 1, None] + off[None]
-        wx = peskin_delta(self.markers[:, 0, None] - ix)
-        wy = peskin_delta(self.markers[:, 1, None] - iy)
-        weights = wx[:, :, None] * wy[:, None, :]
-        ixx = np.broadcast_to(ix[:, :, None], weights.shape)
-        iyy = np.broadcast_to(iy[:, None, :], weights.shape)
-        return np.clip(ixx, 0, self.nx - 1), np.clip(iyy, 0, self.ny - 1), weights
-
-    def _marker_volumes(self) -> np.ndarray:
-        """Calibrates the Lagrangian volume weight of every marker.
-
-        The weights are proportional to the marker arc length, ``v = c * ds``,
-        with one scalar ``c`` chosen by least squares so that interpolating a
-        spread constant field returns that constant (unit operator gain) as
-        closely as possible. With ``A_lk = sum_x delta(x - X_l) delta(x - X_k)``
-        the per-marker gain is ``(A v)_l``; it stays within about 2% of 1.
-
-        The exact solve ``A v = 1`` (Kempe & Froehlich 2012) is deliberately not
-        used: ``A`` becomes ill-conditioned once markers are closer than about
-        one lattice spacing (cond ~ 4e6 at spacing 0.5), giving huge weights of
-        both signs that make the solver diverge.
-
-        Returns:
-            Volume weights ``v``, shape (n,), all positive.
-        """
-        ix, iy, w = self._stencil()
-        n = len(self.markers)
-        flat = (ix * self.ny + iy).reshape(n, -1)
-        nodes, inverse = np.unique(flat, return_inverse=True)
-        mat = np.zeros((n, len(nodes)))
-        rows = np.repeat(np.arange(n), flat.shape[1])
-        np.add.at(mat, (rows, inverse.ravel()), w.reshape(-1))
-        arc = np.full(n, self.ds)
-        gain = (mat @ mat.T) @ arc
-        return gain.sum() / (gain @ gain) * arc
-
-    @staticmethod
-    def _interpolate(field_: np.ndarray, st) -> np.ndarray:
-        ix, iy, w = st
-        field_ = np.ascontiguousarray(field_, dtype=np.float64)
-        return lbm_kernels.interpolate(field_, ix, iy, w)
-
-    def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
-        ix, iy, w = st
-        return lbm_kernels.spread(
-            np.ascontiguousarray(marker_values, dtype=np.float64),
-            ix,
-            iy,
-            w,
-            self.marker_volume,
-            self.nx,
-            self.ny,
-        )
+        if self._packed is None:
+            if not self.bodies:
+                self._packed = ()
+            else:
+                ids = list(self.bodies)
+                parts = [self.bodies[i] for i in ids]
+                ix = np.concatenate([b.stencil[0] for b in parts])
+                iy = np.concatenate([b.stencil[1] for b in parts])
+                w = np.concatenate([b.stencil[2] for b in parts])
+                vol = np.concatenate([b.marker_volume for b in parts])
+                ends = np.cumsum([len(b.markers) for b in parts])
+                slices = {
+                    i: slice(int(e - len(b.markers)), int(e))
+                    for i, b, e in zip(ids, parts, ends, strict=True)
+                }
+                self._packed = (ix, iy, w, vol, slices)
+        return self._packed
 
     def _ibm_force(self, rho: np.ndarray, u_star: np.ndarray) -> np.ndarray:
-        """Applies multi-direct forcing to enforce no-slip at the markers.
+        """Applies multi-direct forcing to enforce no-slip at all markers.
 
         Args:
             rho: Density field, shape (nx, ny).
@@ -279,17 +329,22 @@ class LBMIBMCylinder:
         Returns:
             Lattice force density on the fluid, shape (2, nx, ny).
         """
-        ix, iy, w = self._stencil()
-        # Target: stationary body (no-slip). dt = 1, force density = rho * a.
-        force, self.marker_force = lbm_kernels.multi_direct_forcing(
+        packed = self._pack()
+        if not packed:
+            return np.zeros((2, self.nx, self.ny))
+        ix, iy, w, vol, slices = packed
+        # Target: stationary bodies (no-slip). dt = 1, force density = rho * a.
+        force, marker_force = lbm_kernels.multi_direct_forcing(
             np.ascontiguousarray(rho, dtype=np.float64),
             np.ascontiguousarray(u_star, dtype=np.float64),
             ix,
             iy,
             w,
-            self.marker_volume,
+            vol,
             self.ibm_iterations,
         )
+        for i, sl in slices.items():
+            self.bodies[i].marker_force = marker_force[sl]
         return force
 
     # --- time stepping ------------------------------------------------------
@@ -366,13 +421,280 @@ class LBMIBMCylinder:
 
         Args:
             steps: Number of time steps to take.
-            progress: Whether to show a tqdm progress bar with the live Cd.
+            progress: Whether to show a tqdm progress bar with the live Cd of
+                the first body.
         """
         bar = tqdm(range(steps), desc="LBM-IBM", disable=not progress)
         for _ in bar:
             self.step()
-            if progress and self.step_count % 50 == 0:
-                bar.set_postfix(Cd=f"{self.drag_coefficient():.3f}")
+            if progress and self.bodies and self.step_count % 50 == 0:
+                cd, _ = self.force_coefficients(next(iter(self.bodies)))
+                bar.set_postfix(Cd=f"{cd:.3f}")
+
+    # --- diagnostics --------------------------------------------------------
+    def forces(self, body_id: int) -> tuple[float, float, float]:
+        """Computes the hydrodynamic force and torque on a body.
+
+        Args:
+            body_id: Id returned by ``add_body``.
+
+        Returns:
+            ``(Fx, Fy, torque)`` in lattice units; the torque is counter-clockwise
+            about the body reference point.
+
+        Raises:
+            KeyError: If ``body_id`` is unknown.
+        """
+        body = self.bodies[body_id]
+        fx, fy = body.force_on_body()
+        return fx, fy, body.torque_on_body()
+
+    def force_coefficients(self, body_id: int) -> tuple[float, float]:
+        """Computes drag and lift coefficients ``2 F / (u_inf^2 L)``.
+
+        Args:
+            body_id: Id returned by ``add_body``.
+
+        Returns:
+            ``(Cd, Cl)`` normalised with the body's reference length (unit
+            density).
+
+        Raises:
+            KeyError: If ``body_id`` is unknown.
+        """
+        fx, fy, _ = self.forces(body_id)
+        norm = 0.5 * self.u_inf**2 * self.bodies[body_id].reference_length
+        return fx / norm, fy / norm
+
+    def max_mach(self) -> float:
+        """Computes the maximum local Mach number.
+
+        Returns:
+            The largest ``|u| / c_s`` over the lattice.
+        """
+        _, u = self.macroscopic()
+        return float(np.sqrt((u**2).sum(axis=0)).max() / np.sqrt(CS2))
+
+
+class LBMIBMCylinder(LBMIBMSolver):
+    """Flow past a circular cylinder, LBM + immersed boundary.
+
+    A single-body ``LBMIBMSolver`` whose ring of markers and calibration are
+    identical to the original cylinder solver, plus the wake diagnostics used by
+    the benchmarks.
+
+    Attributes:
+        diameter: Cylinder diameter.
+        center: Cylinder centre ``(x, y)``.
+        ds: Arc length associated with each marker (uniform).
+    """
+
+    def __init__(
+        self,
+        nx: int = 256,
+        ny: int = 128,
+        re: float = 40.0,
+        diameter: float = 20.0,
+        u_inf: float = 0.05,
+        center: tuple[float, float] = (64.0, 64.0),
+        ibm_iterations: int = 3,
+        marker_spacing: float = 1.0,
+    ) -> None:
+        """Builds the solver and places the cylinder.
+
+        Args:
+            nx: Lattice nodes in x.
+            ny: Lattice nodes in y.
+            re: Reynolds number based on ``diameter`` and ``u_inf``.
+            diameter: Cylinder diameter.
+            u_inf: Free-stream velocity.
+            center: Cylinder centre ``(x, y)``.
+            ibm_iterations: Multi-direct-forcing iterations per step.
+            marker_spacing: Target arc-length spacing of the markers.
+
+        Raises:
+            ValueError: If ``diameter``, ``re`` or ``marker_spacing`` is not
+                positive, ``u_inf`` is outside (0, 0.3), the ring would have
+                fewer than 3 markers, the relaxation time is not above 0.5, or
+                the cylinder lies within 2 cells of the lattice edge.
+        """
+        super().__init__(
+            nx, ny, re, u_inf, diameter, ibm_iterations, marker_spacing, 0.0
+        )
+        self.diameter = diameter
+        self.center = center
+        self._ring_size()  # validate the marker count before placing anything
+        # regularization 0 and the exact ring keep the original calibration
+        self._body_id = super().add_body(
+            Cylinder(diameter),
+            center,
+            marker_set=self._ring(center),
+            regularization=0.0,
+        )
+
+    def _ring_size(self) -> int:
+        """Counts the markers of the ring.
+
+        Returns:
+            The number of markers.
+
+        Raises:
+            ValueError: If the ring would have fewer than 3 markers.
+        """
+        n = int(round(np.pi * self.diameter / self.marker_spacing))
+        if n < 3:
+            raise ValueError(f"marker ring needs at least 3 markers, got {n}")
+        return n
+
+    def _ring(self, center: tuple[float, float]) -> MarkerSet:
+        """Builds the exact ring of markers around ``center``.
+
+        Args:
+            center: Cylinder centre ``(x, y)``.
+
+        Returns:
+            The marker set with uniform arc length.
+        """
+        n = self._ring_size()
+        theta = 2 * np.pi * np.arange(n) / n
+        ring = np.stack([np.cos(theta), np.sin(theta)], axis=1)
+        return MarkerSet(
+            points=np.asarray(center) + 0.5 * self.diameter * ring,
+            normals=ring,
+            ds=np.full(n, np.pi * self.diameter / n),
+            reference_length=self.diameter,
+            centroid=np.asarray(center, dtype=float),
+        )
+
+    def add_body(self, *args, **kwargs) -> NoReturn:
+        """Rejects extra bodies: the wrapper owns exactly one cylinder.
+
+        Args:
+            *args: Ignored.
+            **kwargs: Ignored.
+
+        Raises:
+            ValueError: Always; use ``LBMIBMSolver`` for several bodies.
+        """
+        raise ValueError(
+            "LBMIBMCylinder owns exactly one cylinder; use LBMIBMSolver to add bodies"
+        )
+
+    def move_body(
+        self, body_id: int, position: tuple[float, float], angle: float = 0.0
+    ) -> None:
+        """Moves the cylinder; the exact marker ring and calibration are kept.
+
+        Args:
+            body_id: Id of the cylinder body.
+            position: New cylinder centre ``(x, y)``.
+            angle: Ignored; a circle is rotation invariant.
+
+        Raises:
+            KeyError: If ``body_id`` is not the cylinder.
+            ValueError: If the new position is too close to the lattice edge;
+                the cylinder then stays where it was.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
+        """
+        if body_id != self._body_id:
+            raise KeyError(body_id)
+        self.bodies[body_id] = ImmersedBody(
+            Cylinder(self.diameter).placed(position),
+            self.nx,
+            self.ny,
+            self.marker_spacing,
+            0.0,
+            self._ring(position),
+        )
+        self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
+        self.center = (float(position[0]), float(position[1]))
+
+    def remove_body(self, body_id: int) -> None:
+        """Rejects removal: the wrapper always owns exactly one cylinder.
+
+        Args:
+            body_id: Id of a body.
+
+        Raises:
+            ValueError: Always; use ``LBMIBMSolver`` for a variable body set.
+        """
+        raise ValueError(
+            "LBMIBMCylinder always keeps its cylinder; use LBMIBMSolver to "
+            "add and remove bodies"
+        )
+
+    @property
+    def _body(self) -> ImmersedBody:
+        return self.bodies[self._body_id]
+
+    @property
+    def markers(self) -> np.ndarray:
+        """Returns the marker positions, shape (n, 2)."""
+        return self._body.markers
+
+    @property
+    def ds(self) -> float:
+        """Returns the marker arc length."""
+        return float(self._body.ds[0])
+
+    @property
+    def marker_volume(self) -> np.ndarray:
+        """Returns the calibrated Lagrangian volume of each marker, shape (n,)."""
+        return self._body.marker_volume
+
+    @property
+    def marker_force(self) -> np.ndarray:
+        """Returns the force density applied to the fluid, shape (n, 2)."""
+        return self._body.marker_force
+
+    def _stencil(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Returns the 4x4 stencil ``(ix, iy, weights)`` of every marker.
+
+        Legacy helper kept for the unit tests of the cylinder solver.
+        """
+        return self._body.stencil
+
+    @staticmethod
+    def _interpolate(field_: np.ndarray, st) -> np.ndarray:
+        """Interpolates a vector field onto the markers (legacy test helper).
+
+        Args:
+            field_: Field values, shape (d, nx, ny).
+            st: Stencil ``(ix, iy, weights)`` from ``_stencil``.
+
+        Returns:
+            Marker values, shape (n, d).
+        """
+        ix, iy, w = st
+        field_ = np.ascontiguousarray(field_, dtype=np.float64)
+        return lbm_kernels.interpolate(field_, ix, iy, w)
+
+    def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
+        """Spreads marker vectors onto the lattice (legacy test helper).
+
+        Uses the volumes of the single cylinder body only.
+
+        Args:
+            marker_values: Marker values, shape (n, 2).
+            st: Stencil ``(ix, iy, weights)`` from ``_stencil``.
+
+        Returns:
+            Lattice field, shape (2, nx, ny).
+        """
+        ix, iy, w = st
+        return lbm_kernels.spread(
+            np.ascontiguousarray(marker_values, dtype=np.float64),
+            ix,
+            iy,
+            w,
+            self.marker_volume,
+            self.nx,
+            self.ny,
+        )
 
     # --- diagnostics --------------------------------------------------------
     def drag_lift(self) -> tuple[float, float]:
@@ -382,8 +704,7 @@ class LBMIBMCylinder:
             A tuple ``(Fx, Fy)`` in lattice units, equal to minus the force
             exerted on the fluid by the markers.
         """
-        total = (self.marker_force * self.marker_volume[:, None]).sum(axis=0)
-        return float(-total[0]), float(-total[1])
+        return self._body.force_on_body()
 
     def drag_coefficient(self) -> float:
         """Computes the drag coefficient ``Cd = 2 Fx / (u_inf^2 D)``.
@@ -514,15 +835,6 @@ class LBMIBMCylinder:
             )
             crossings.append(np.degrees(t))
         return float(np.polyfit(offsets, crossings, 1)[1])
-
-    def max_mach(self) -> float:
-        """Computes the maximum local Mach number.
-
-        Returns:
-            The largest ``|u| / c_s`` over the lattice.
-        """
-        _, u = self.macroscopic()
-        return float(np.sqrt((u**2).sum(axis=0)).max() / np.sqrt(CS2))
 
 
 if __name__ == "__main__":

@@ -109,3 +109,20 @@ def test_regularization_evens_out_trailing_edge_gain():
         return g.max() - g.min()
 
     assert gain_range(0.01) < 0.5 * gain_range(0.0)
+
+
+def test_overlap_error_uses_given_ids():
+    a = _body(Cylinder(10.0), pos=(30.0, 32.0))
+    near = _body(Cylinder(10.0), pos=(38.0, 32.0))
+    with pytest.raises(ValueError, match="bodies 7 and 9 are closer"):
+        check_no_overlap([a, near], ids=[7, 9])
+    with pytest.raises(ValueError, match="bodies 0 and 1 are closer"):
+        check_no_overlap([a, near])
+
+
+def test_explicit_marker_set_replaces_resampling():
+    g = Cylinder(10.0).placed((40.0, 32.0))
+    ms = g.markers(0.5)
+    body = ImmersedBody(g, 96, 64, spacing=1.0, marker_set=ms)
+    assert len(body.markers) == len(ms)
+    assert body.spacing == 1.0

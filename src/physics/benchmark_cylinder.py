@@ -1,8 +1,11 @@
 """Steady cylinder-flow benchmarks for the LBM-IBM solver.
 
 By default runs the 256x128 Re=40 case to a steady state and stores the result
-in ``data/benchmarks/cylinder_re40.json``. The run is slow (minutes), so the
-test suite only *reads* stored results; regenerate the default one with::
+in ``data/benchmarks/cylinder_re40.json``. The JSON and PNG results are tracked in
+git; the large ``.npz`` field dumps are git-ignored.
+
+The run is slow (minutes), so the test suite only *reads* stored results;
+regenerate the default one with::
 
     poetry run python -m src.physics.benchmark_cylinder
 
@@ -21,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.physics import lbm_ibm, lbm_kernels, niu2006
+from src.physics import ibm, lbm_ibm, lbm_kernels, niu2006
 from src.physics.lbm_ibm import LBMIBMCylinder
 
 RESULT_PATH = (
@@ -32,14 +35,14 @@ RESULT_PATH = (
 def source_hash() -> str:
     """Hashes the solver source so stale benchmark results can be detected.
 
-    Covers both the solver (``lbm_ibm.py``) and its numba kernels
-    (``lbm_kernels.py``).
+    Covers the solver (``lbm_ibm.py``), the immersed-body layer (``ibm.py``) and
+    the numba kernels (``lbm_kernels.py``).
 
     Returns:
-        Hex SHA-256 digest of the two source files.
+        Hex SHA-256 digest of the three source files.
     """
     digest = hashlib.sha256()
-    for module in (lbm_ibm, lbm_kernels):
+    for module in (lbm_ibm, ibm, lbm_kernels):
         digest.update(Path(module.__file__).read_bytes())
     return digest.hexdigest()
 
