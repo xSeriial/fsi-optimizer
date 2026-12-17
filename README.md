@@ -42,8 +42,10 @@ sim = LBMIBMSolver(nx=240, ny=121, re=100, u_inf=0.05, l_ref=40)
 body = sim.add_body(NACA4.from_code("2412", 40), (80, 60), -np.deg2rad(5))
 scale = UnitScale(dx=0.1 / 40, u_phys=20.0, u_lattice=0.05, rho_fluid=1.225)
 coupler = OneWayCoupler(sim, CouplingConfig(scale))
-coupler.attach(body, StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2),)))
-result = coupler.run()          # spin-up to steady state, load averaging, FEM solves
+coupler.attach(
+    body, StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2),))
+)
+result = coupler.run()  # spin-up to steady state, load averaging, FEM solves
 result.save("data/coupling/my_run")
 ```
 
