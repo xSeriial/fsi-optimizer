@@ -224,8 +224,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Local object store & state (benchmark results etc.)
-/data/
+# Local object store & state; only the benchmark results (JSON, PNG) are tracked
+/data/*
+!/data/benchmarks/
+/data/benchmarks/*.npz
 
-# Large benchmark field dumps (JSON and PNG results are tracked)
-/benchmarks/*.npz
