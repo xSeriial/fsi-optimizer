@@ -21,6 +21,18 @@ The flow resitance parameters like lift and drag coefficients are then optimized
 
 The loop runs only for a small amount of iterations inside this test environment, due to computational limitations.
 
+## Structural solver (FEM)
+
+`src/physics/fem` is a linear-elastic static solver with quadratic 6-node triangles:
+
+- Meshes every predefined geometry (`Cylinder`, `Ellipse`, `Rectangle`, `NACA4`) from its outline and signed distance (`mesh_geometry`).
+- Materials: a library of standard materials (`list_materials()`, e.g. `aluminium_6061_t6`, `structural_steel_s235`, `pla`) or custom parameters (`Material.custom(E, nu, rho, yield)`).
+- Supports: `ClampCircle` (mount/pin, default at the body reference point) and `ClampBox` (e.g. a cantilever root or leading edge), with optional roller directions.
+- Plane strain (default, per unit span) or plane stress, SI units; `UnitScale` converts LBM lattice forces to N/m.
+- Results: displacement, stress, von Mises, safety factor and compliance.
+
+Fluid-structure coupling is not wired up yet: the next step is one-way coupling through the `StructuralModel` interface. The mass matrix, `displacement_at` and a `step_newmark` placeholder are there for two-way coupling of deformable bodies later.
+
 ## Benchmarks
 
 Reference results (JSON and PNG) are tracked in `data/benchmarks/`; the large `.npz` field dumps stay local (git-ignored). The benchmark tests read them directly:
