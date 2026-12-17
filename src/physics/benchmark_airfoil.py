@@ -13,15 +13,15 @@ comparison with published numbers.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-from src.geometry import NACA4
-from src.physics.benchmark_cylinder import source_hash
+from src.geometry import NACA4, base, naca, primitives
+from src.physics import ibm, lbm_ibm, lbm_kernels
 from src.physics.lbm_ibm import LBMIBMSolver
 
 RESULT_DIR = Path(__file__).resolve().parents[2] / "data" / "benchmarks"
@@ -34,6 +34,22 @@ CASE = {
     "u_inf": 0.05,
     "x_quarter_chord": 96.0,
 }
+
+
+def source_hash() -> str:
+    """Hashes everything the results depend on, to detect stale results.
+
+    Covers the solver (``lbm_ibm.py``, ``ibm.py``, ``lbm_kernels.py``), the
+    geometry (``base.py``, ``primitives.py``, ``naca.py``) and this runner.
+
+    Returns:
+        Hex SHA-256 digest of the source files.
+    """
+    digest = hashlib.sha256()
+    for module in (lbm_ibm, ibm, lbm_kernels, base, primitives, naca):
+        digest.update(Path(module.__file__).read_bytes())
+    digest.update(Path(__file__).read_bytes())
+    return digest.hexdigest()
 
 
 def result_path(alpha: float, suffix: str = ".json") -> Path:
@@ -92,7 +108,6 @@ def run_case(
     n_win = window // chunk
     history: list[tuple[int, float, float]] = []
     converged = False
-    t0 = time.perf_counter()
     while sim.step_count < max_steps and not converged:
         sim.run(chunk)
         cd, cl = sim.force_coefficients(body)
@@ -121,9 +136,7 @@ def run_case(
         "cl": float(h[:, 1].mean()),
         "cl_std": float(h[:, 1].std()),
         "max_mach": sim.max_mach(),
-        "runtime_s": time.perf_counter() - t0,
         "source_sha256": source_hash(),
-        "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     return sim, body, result
 
@@ -181,7 +194,9 @@ def main() -> None:
             is written for that case.
     """
     for alpha in ALPHAS:
+        t0 = time.perf_counter()
         sim, _, result = run_case(alpha)
+        runtime = time.perf_counter() - t0
         if not result["converged"]:
             raise RuntimeError(
                 f"alpha={alpha:g} deg did not converge in {result['steps']} steps "
@@ -193,7 +208,8 @@ def main() -> None:
         save_field_image(sim, alpha, result, result_path(alpha, ".png"))
         print(
             f"alpha={alpha:+.0f} deg: converged={result['converged']} "
-            f"steps={result['steps']} Cd={result['cd']:.4f} Cl={result['cl']:.4f}"
+            f"steps={result['steps']} Cd={result['cd']:.4f} Cl={result['cl']:.4f} "
+            f"({runtime:.0f} s)"
         )
 
 

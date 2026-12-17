@@ -21,8 +21,7 @@ import warnings
 import numpy as np
 import pytest
 
-from src.physics.benchmark_airfoil import ALPHAS, CASE, result_path
-from src.physics.benchmark_cylinder import source_hash
+from src.physics.benchmark_airfoil import ALPHAS, CASE, result_path, source_hash
 
 
 @pytest.fixture(scope="module")
