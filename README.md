@@ -31,7 +31,31 @@ The loop runs only for a small amount of iterations inside this test environment
 - Plane strain (default, per unit span) or plane stress, SI units; `UnitScale` converts LBM lattice forces to N/m.
 - Results: displacement, stress, von Mises, safety factor and compliance.
 
-Fluid-structure coupling is not wired up yet: the next step is one-way coupling through the `StructuralModel` interface. The mass matrix, `displacement_at` and a `step_newmark` placeholder are there for two-way coupling of deformable bodies later.
+The mass matrix, `displacement_at` and a `step_newmark` placeholder are there for two-way coupling of deformable bodies later.
+
+## One-way coupling (LBM → FEM)
+
+`src/physics/coupling` passes the fluid loads to the structure, with no feedback:
+
+```python
+sim = LBMIBMSolver(nx=240, ny=121, re=100, u_inf=0.05, l_ref=40)
+body = sim.add_body(NACA4.from_code("2412", 40), (80, 60), -np.deg2rad(5))
+scale = UnitScale(dx=0.1 / 40, u_phys=20.0, u_lattice=0.05, rho_fluid=1.225)
+coupler = OneWayCoupler(sim, CouplingConfig(scale))
+coupler.attach(
+    body, StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2),))
+)
+result = coupler.run()  # spin-up to steady state, load averaging, FEM solves
+result.save("data/coupling/my_run")
+```
+
+The run takes the fluid to a steady state and averages the marker loads over a window. The FEM then solves the mean load and every snapshot, which gives the mean and the peak stress, the von Mises envelope and the minimum safety factor.
+
+`CouplingResult` is the data contract for visualization (`schema_version` 1):
+- `summary.json` holds the configuration, the scalar results and the convergence history.
+- `fields.npz` holds the lattice fields (`rho`, `u`, `u_mean`, `solid_mask`) and, per body, the mesh, displacement, stress, envelopes and marker loads.
+
+`CouplingResult.load(dir)` reads a saved result back. For a full example, run `poetry run python -m src.physics.coupling.demo`; it writes `data/coupling/naca2412_demo/`, which is git-ignored.
 
 ## Benchmarks
 
