@@ -1,0 +1,22 @@
+{
+  "case": "naca0012_re100",
+  "alpha_deg": -4.0,
+  "params": {
+    "nx": 320,
+    "ny": 128,
+    "chord": 32.0,
+    "re": 100.0,
+    "u_inf": 0.05,
+    "x_quarter_chord": 96.0,
+    "tau": 0.548,
+    "markers": 65
+  },
+  "steps": 12400,
+  "converged": true,
+  "cd": 0.5089578074575768,
+  "cd_std": 9.143603211856221e-05,
+  "cl": -0.2523315106935645,
+  "cl_std": 0.000963453936391678,
+  "max_mach": 0.1038988041491474,
+  "source_sha256": "b0e7ab011a6d9cf714e0b767c7653a04116b5b42cc58287ffe271a30e034ec9b"
+}
