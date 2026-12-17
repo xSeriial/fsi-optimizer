@@ -32,7 +32,6 @@ from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from queue import Empty
 from typing import Any
 
 from src.engine.jobs import JobRecord, JobStore
@@ -72,7 +71,7 @@ class _Run:
     """A running job process."""
 
     process: Any
-    queue: Any
+    receiver: Any
     reader: threading.Thread
 
 
@@ -137,8 +136,12 @@ class Engine:
         self._ctx = mp.get_context(start_method)
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = _acquire_lock(self.root / LOCK_FILE)
-        self.store = JobStore(self.root / "jobs.sqlite")
-        self.interrupted = self.store.mark_interrupted()
+        try:
+            self.store = JobStore(self.root / "jobs.sqlite")
+            self.interrupted = self.store.mark_interrupted()
+        except BaseException:
+            self._lock.close()
+            raise
         self._pending: deque[str] = deque()
         self._active: dict[str, _Run] = {}
         self._live: dict[str, LiveState] = {}
@@ -148,6 +151,7 @@ class Engine:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._closed = False
         self._closing = False
+        self._stopping: dict[str, asyncio.Future] = {}
 
     # --- context manager ----------------------------------------------------
     async def __aenter__(self) -> Engine:
@@ -308,8 +312,8 @@ class Engine:
         record = self.store.get(job_id)
         if record.terminal:
             return record
-        await self._stop(job_id, "cancelled", None)
-        return self.store.get(job_id)
+        final = await self._stop(job_id, "cancelled", None)
+        return final if final is not None else self.store.get(job_id)
 
     async def wait(self, job_id: str, timeout: float | None = None) -> JobRecord:
         """Waits until a job has ended.
@@ -328,7 +332,10 @@ class Engine:
         record = self.store.get(job_id)
         if record.terminal:
             return record
-        await asyncio.wait_for(self._finished[job_id].wait(), timeout)
+        event = self._finished.get(job_id)
+        if event is None:  # ended between the check and here
+            return self.store.get(job_id)
+        await asyncio.wait_for(event.wait(), timeout)
         return self.store.get(job_id)
 
     async def subscribe(self, job_id: str) -> AsyncIterator[LiveUpdate]:
@@ -390,12 +397,15 @@ class Engine:
         self._closing = True
         for job_id in [*self._pending, *self._active]:
             await self._stop(job_id, "interrupted", "engine closed")
+        # stops started by cancel() calls
+        await asyncio.gather(*self._stopping.values(), return_exceptions=True)
         self._closed = True
         self.store.close()
         self._lock.close()
 
     # --- internals ----------------------------------------------------------
     def _bind(self) -> None:
+        """Remembers the running event loop for the reader threads."""
         if self._loop is None:
             self._loop = asyncio.get_running_loop()
 
@@ -405,52 +415,74 @@ class Engine:
             self._start(self._pending.popleft())
 
     def _start(self, job_id: str) -> None:
-        """Starts the worker process of a job."""
-        queue = self._ctx.Queue()
-        process = self._ctx.Process(
-            target=run_job,
-            args=(
-                str(self.job_dir(job_id)),
-                self.case(job_id).to_dict(),
-                queue,
-                self.field_every,
-                self.threads_per_job,
-            ),
-            name=f"fsi-job-{job_id}",
-            daemon=True,
-        )
-        process.start()
+        """Starts the worker process and reader thread of a job."""
+        try:
+            case = self.case(job_id).to_dict()
+            receiver, sender = self._ctx.Pipe(duplex=False)
+            process = self._ctx.Process(
+                target=run_job,
+                args=(
+                    str(self.job_dir(job_id)),
+                    case,
+                    sender,
+                    self.field_every,
+                    self.threads_per_job,
+                ),
+                name=f"fsi-job-{job_id}",
+                daemon=True,
+            )
+            process.start()
+            sender.close()  # the reader sees EOF once the worker is gone
+        except Exception as exc:  # noqa: BLE001 - any start failure fails the job
+            self._finish(job_id, "failed", f"could not start the worker: {exc}")
+            return
         reader = threading.Thread(
-            target=self._read, args=(job_id, process, queue), daemon=True
+            target=self._read, args=(job_id, process, receiver), daemon=True
         )
-        self._active[job_id] = _Run(process, queue, reader)
+        self._active[job_id] = _Run(process, receiver, reader)
         record = self.store.update(job_id, status="running", started=time.time())
         self._publish(job_id, LiveUpdate(job_id, record.status))
         reader.start()
 
-    def _read(self, job_id: str, process: Any, queue: Any) -> None:
-        """Forwards worker messages to the loop (reader thread)."""
+    def _read(self, job_id: str, process: Any, receiver: Any) -> None:
+        """Forwards worker messages to the loop (reader thread).
+
+        Each message is handled on the loop before the next one is read, so a
+        busy loop throttles the worker through the pipe instead of piling up
+        fields in memory. A worker that dies, even mid-message, closes the
+        pipe and is reported as ``("exit", exitcode)``.
+        """
         loop = self._loop
         assert loop is not None
-        while True:
-            try:
-                message = queue.get(timeout=0.2)
-            except Empty:
-                if process.is_alive():
-                    continue
+        try:
+            while True:
                 try:
-                    message = queue.get(timeout=0.5)
-                except Empty:
-                    process.join(timeout=1.0)
+                    message = receiver.recv()
+                except EOFError, OSError:
+                    process.join(timeout=5.0)
                     message = ("exit", process.exitcode)
-            except EOFError, OSError:
-                message = ("exit", process.exitcode)
-            try:
-                loop.call_soon_threadsafe(self._handle, job_id, message)
-            except RuntimeError:  # loop closed
-                return
-            if message[0] in ("done", "error", "exit"):
-                return
+                future = asyncio.run_coroutine_threadsafe(
+                    self._deliver(job_id, message), loop
+                )
+                while True:
+                    try:
+                        future.result(timeout=0.5)
+                        break
+                    except TimeoutError:
+                        if loop.is_closed():
+                            future.cancel()
+                            return
+                if message[0] in ("done", "error", "exit"):
+                    return
+        except RuntimeError:  # loop closed
+            return
+        finally:
+            receiver.close()
+            _reap(process, timeout=10.0)
+
+    async def _deliver(self, job_id: str, message: tuple[str, Any]) -> None:
+        """Handles a forwarded worker message on the loop."""
+        self._handle(job_id, message)
 
     def _handle(self, job_id: str, message: tuple[str, Any]) -> None:
         """Processes one worker message on the loop thread."""
@@ -504,13 +536,16 @@ class Engine:
                 queue.get_nowait()  # drop the oldest
             queue.put_nowait(update)
 
-    def _finish(self, job_id: str, status: str, error: str | None) -> None:
-        """Ends a job: record, final update, wake waiters, start the next."""
+    def _finish(self, job_id: str, status: str, error: str | None) -> JobRecord:
+        """Ends a job once: record, final update, wake waiters, start the next."""
         run = self._active.pop(job_id, None)
-        if run is not None and status != "done" and run.process.is_alive():
-            run.process.terminate()
         if job_id in self._pending:
             self._pending.remove(job_id)
+        current = self.store.get(job_id)
+        if current.terminal:
+            return current
+        if run is not None and status != "done" and run.process.is_alive():
+            run.process.terminate()  # the reader thread reaps it
         record = self.store.update(
             job_id, status=status, finished=time.time(), error=error
         )
@@ -525,18 +560,58 @@ class Engine:
         self._publish(job_id, final, force=True)
         self._live.pop(job_id, None)
         self._last_save.pop(job_id, None)
-        event = self._finished.get(job_id)
+        self._subscribers.pop(job_id, None)
+        event = self._finished.pop(job_id, None)
         if event is not None:
             event.set()
         if not (self._closed or self._closing):
             self._schedule()
+        return record
 
-    async def _stop(self, job_id: str, status: str, error: str | None) -> None:
-        """Stops a queued or running job with the given terminal status."""
+    async def _stop(
+        self, job_id: str, status: str, error: str | None
+    ) -> JobRecord | None:
+        """Stops a queued or running job with the given terminal status.
+
+        Concurrent calls for the same job share one stop; the first status
+        wins.
+        """
+        task = self._stopping.get(job_id)
+        if task is None:
+            if job_id not in self._active and job_id not in self._pending:
+                return None  # already ended
+            task = asyncio.ensure_future(self._stop_now(job_id, status, error))
+            self._stopping[job_id] = task
+        return await asyncio.shield(task)
+
+    async def _stop_now(self, job_id: str, status: str, error: str | None) -> JobRecord:
+        """Terminates and reaps a job's worker, then finishes the job."""
+        try:
+            return await self._terminate(job_id, status, error)
+        finally:
+            self._stopping.pop(job_id, None)
+
+    async def _terminate(
+        self, job_id: str, status: str, error: str | None
+    ) -> JobRecord:
+        """Terminates and reaps a job's worker, then finishes the job."""
         run = self._active.pop(job_id, None)  # its reader's messages are ignored
         if run is not None:
             run.process.terminate()
             await asyncio.get_running_loop().run_in_executor(
-                None, run.process.join, 5.0
+                None, _reap, run.process, 5.0
             )
-        self._finish(job_id, status, error)
+        return self._finish(job_id, status, error)
+
+
+def _reap(process: Any, timeout: float) -> None:
+    """Joins a worker process, killing it if it does not exit in time.
+
+    Args:
+        process: The process.
+        timeout: Seconds to wait before and after the kill.
+    """
+    process.join(timeout)
+    if process.is_alive():
+        process.kill()
+        process.join(timeout)

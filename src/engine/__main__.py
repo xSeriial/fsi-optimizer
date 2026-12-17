@@ -24,6 +24,7 @@ from src.physics.case import CaseSpec
 
 
 def _format_coefficients(coefficients: dict) -> str:
+    """Formats ``{name: (cd, cl)}`` for a progress line."""
     return "  ".join(
         f"{name}: Cd {cd:.4f} Cl {cl:.4f}" for name, (cd, cl) in coefficients.items()
     )
@@ -101,10 +102,15 @@ def _show(args: argparse.Namespace) -> int:
     return 0
 
 
-def _delete(args: argparse.Namespace) -> int:
-    engine = Engine(args.root)
-    try:
+async def _adelete(args: argparse.Namespace) -> None:
+    """Deletes a job with a properly closed engine."""
+    async with Engine(args.root) as engine:
         engine.delete(args.job)
+
+
+def _delete(args: argparse.Namespace) -> int:
+    try:
+        asyncio.run(_adelete(args))
     except (KeyError, ValueError, RuntimeError) as exc:
         print(f"cannot delete {args.job}: {exc}", file=sys.stderr)
         return 2
@@ -137,6 +143,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         try:
             return asyncio.run(_run(args))
+        except KeyboardInterrupt:  # the job was cancelled in _run
+            print("cancelled", file=sys.stderr)
+            return 130
         except RuntimeError as exc:
             print(str(exc), file=sys.stderr)
             return 3

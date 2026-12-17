@@ -2,18 +2,25 @@
 
 ``run_job`` is the target of the job process. It builds the case, runs the
 coupling and saves the result in ``<job dir>/result``. Progress goes back to
-the engine over a ``multiprocessing`` queue as plain picklable tuples:
+the engine over the write end of a ``multiprocessing`` pipe as plain
+picklable tuples:
 
 * ``("started", {"lattice": ..., "body_ids": ...})``
 * ``("progress", {"phase", "step", "index", "converged", "coefficients",
   "u"})`` with ``coefficients`` keyed by body name and ``u`` as float32 or
   ``None``;
-* ``("done", {"steps", "converged", "bodies"})`` once the result is saved;
-* ``("error", message)`` if anything raised.
+* ``("done", {"steps", "converged", "bodies", "warnings"})`` once the result
+  is saved, with the coefficients by body name and the run's warnings (e.g.
+  an unsteady flow);
+* ``("error", {"message", "traceback"})`` if anything raised.
+
+The worker ignores SIGINT, so Ctrl-C in a terminal reaches only the engine,
+which then cancels the job.
 """
 
 from __future__ import annotations
 
+import signal
 import traceback
 import warnings
 from pathlib import Path
@@ -25,14 +32,21 @@ from src.physics.coupling import ProgressEvent
 RESULT_DIR = "result"
 
 
-def _send(queue: Any, kind: str, payload: Any) -> None:
-    queue.put((kind, payload))
+def _send(channel: Any, kind: str, payload: Any) -> None:
+    """Sends one message to the engine.
+
+    Args:
+        channel: Write end of the pipe.
+        kind: Message kind.
+        payload: Picklable payload.
+    """
+    channel.send((kind, payload))
 
 
 def run_job(
     job_dir: str,
     case_data: dict[str, Any],
-    queue: Any,
+    channel: Any,
     field_every: int = 10,
     threads: int | None = None,
 ) -> None:
@@ -41,11 +55,12 @@ def run_job(
     Args:
         job_dir: The job directory; the result goes to ``<job_dir>/result``.
         case_data: ``CaseSpec.to_dict`` output.
-        queue: ``multiprocessing`` queue for the messages to the engine.
+        channel: Write end of the ``multiprocessing`` pipe to the engine.
         field_every: Attach the velocity field to every ``field_every``-th
             progress event (0: never).
         threads: Numba thread count for this job; ``None`` keeps the default.
     """
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         if threads is not None:
             import numba
@@ -59,14 +74,14 @@ def run_job(
         save_case_files(build, out)
         names = {i: name for name, i in build.body_ids.items()}
         _send(
-            queue,
+            channel,
             "started",
             {"lattice": build.setup.to_dict(), "body_ids": build.body_ids},
         )
 
         def on_progress(event: ProgressEvent) -> None:
             _send(
-                queue,
+                channel,
                 "progress",
                 {
                     "phase": event.phase,
@@ -86,7 +101,7 @@ def run_job(
             result = build.coupler.run(on_progress=on_progress, field_every=field_every)
         result.save(out)
         _send(
-            queue,
+            channel,
             "done",
             {
                 "steps": result.steps,
@@ -98,5 +113,13 @@ def run_job(
             },
         )
     except BaseException as exc:  # noqa: BLE001 - report everything to the engine
-        message = f"{type(exc).__name__}: {exc}"
-        _send(queue, "error", {"message": message, "traceback": traceback.format_exc()})
+        error = {
+            "message": f"{type(exc).__name__}: {exc}",
+            "traceback": traceback.format_exc(),
+        }
+        try:
+            _send(channel, "error", error)
+        except OSError:
+            pass  # the engine is gone
+    finally:
+        channel.close()

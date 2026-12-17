@@ -193,3 +193,68 @@ def test_stale_jobs_become_interrupted(tmp_path):
     engine = Engine(tmp_path)
     assert engine.interrupted == ["old"]
     assert engine.get("old").error.startswith("engine stopped")
+
+
+def test_killed_worker_fails_and_frees_the_slot(tmp_path):
+    import os
+    import signal
+
+    async def main():
+        async with Engine(tmp_path, max_workers=1) as engine:
+            victim = await engine.submit(_case(max_steps=10**6, rtol=1e-12))
+            nxt = await engine.submit(_case())
+            stream = engine.subscribe(victim.id)
+            async for update in stream:
+                if update.index >= 0:
+                    break
+            os.kill(engine._active[victim.id].process.pid, signal.SIGKILL)
+            last = [u async for u in stream][-1]
+            await engine.wait(nxt.id)
+            return last, engine.store.get(victim.id), engine.store.get(nxt.id)
+
+    last, victim, nxt = _run(main())
+    assert last.status == "failed" and victim.status == "failed"
+    assert "exited with code -9" in victim.error
+    assert nxt.status == "done"
+
+
+def test_concurrent_cancels_and_close_end_a_job_once(tmp_path):
+    async def main():
+        async with Engine(tmp_path, max_workers=1) as engine:
+            job = await engine.submit(_case(max_steps=10**6, rtol=1e-12))
+            queued = await engine.submit(_case())
+            stream = engine.subscribe(job.id)
+            await anext(stream)
+            results = await asyncio.gather(
+                engine.cancel(job.id), engine.cancel(job.id), engine.close()
+            )
+            rest = [u async for u in stream]
+            return results, rest, queued
+
+    results, rest, queued = _run(main())
+    assert sum(u.terminal for u in rest) == 1 and rest[-1].status == "cancelled"
+    engine = Engine(tmp_path)
+    assert engine.get(queued.id).status == "interrupted"
+    assert engine.get(rest[-1].job_id).status == "cancelled"
+
+
+def test_start_failure_fails_the_job_and_continues(tmp_path, monkeypatch):
+    async def main():
+        async with Engine(tmp_path, max_workers=1) as engine:
+            real = engine._ctx.Process
+            calls = []
+
+            def flaky(*args, **kwargs):
+                calls.append(1)
+                if len(calls) == 1:
+                    raise OSError("no processes left")
+                return real(*args, **kwargs)
+
+            monkeypatch.setattr(engine._ctx, "Process", flaky)
+            bad = await engine.submit(_case())
+            good = await engine.submit(_case())
+            return await engine.wait(bad.id), await engine.wait(good.id)
+
+    bad, good = _run(main())
+    assert bad.status == "failed" and "no processes left" in bad.error
+    assert good.status == "done"
