@@ -134,14 +134,26 @@ def test_cylinder_wrapper_rejects_extra_bodies():
 def test_changing_the_body_set_clears_the_stored_force(solver):
     a = solver.add_body(Cylinder(10.0), (30.0, 32.0))
     solver.run(10)
+    _, with_force = solver.macroscopic()
     assert np.abs(solver._force_grid).max() > 0
     solver.move_body(a, (40.0, 32.0))
     assert not solver._force_grid.any()
+    rho, cleared = solver.macroscopic()
+    # the half-step correction 0.5 F / rho is gone, so the velocity changed
+    assert np.abs(cleared - with_force).max() > 1e-6
+    assert np.allclose(cleared, solver._moments(solver.f)[1] / rho)
     solver.run(5)
+    assert solver._force_grid.any()
     solver.remove_body(a)
     assert not solver._force_grid.any()
-    rho, u = solver.macroscopic()
-    assert np.allclose(u, solver._moments(solver.f)[1] / rho)
+
+
+def test_cylinder_move_clears_the_stored_force():
+    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    sim.run(10)
+    assert sim._force_grid.any()
+    sim.move_body(0, (40.0, 24.0))
+    assert not sim._force_grid.any()
 
 
 def test_add_body_with_precomputed_markers_and_regularization(solver):
