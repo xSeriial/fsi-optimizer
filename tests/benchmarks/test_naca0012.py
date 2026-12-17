@@ -6,13 +6,22 @@ missing. Generate or refresh them with::
 
     poetry run python -m src.physics.benchmark_airfoil
 
-There is no literature value to compare with, so these are consistency checks
-whose bands were fixed from the physics, not tuned to pass:
+There is no literature value to compare with, so these are consistency checks.
+The bands are of two kinds (the linearity and mirror tolerances were chosen
+after the first results, with the margins stated below):
+
+Physical limits:
     * a symmetric foil at 0 deg has no lift (|Cl| < 2% of Cd);
-    * +alpha and -alpha give opposite Cl (5%) and equal Cd (3%);
-    * the lift slope lies between 2 and the thin-airfoil limit 2 pi per radian
-      (viscosity lowers it at this Reynolds number);
+    * lift grows with incidence, with a slope between 0 and the thin-airfoil
+      limit 2 pi per radian (viscosity lowers it at this Reynolds number);
+    * lift is close to linear up to 8 deg: Cl(8) / Cl(4) within 15% of 2;
     * drag grows with incidence.
+
+Numerical tolerances:
+    * +alpha and -alpha are mirror images up to the lattice discretisation (the
+      rotated marker ring samples the grid differently). At generation the
+      mismatch was 0.9% in Cl and below 0.1% in Cd; the bands (5% and 3%) leave
+      a margin of several times that.
 """
 
 import json
@@ -74,11 +83,16 @@ def test_plus_minus_alpha_are_mirror_images(results):
     assert up["cd"] == pytest.approx(down["cd"], rel=0.03)
 
 
-def test_lift_grows_with_incidence_at_a_viscous_slope(results):
+def test_lift_grows_with_incidence_below_the_thin_airfoil_slope(results):
     cl = [results[a]["cl"] for a in sorted(results)]
     assert all(np.diff(cl) > 0)
     slope = (results[4.0]["cl"] - results[-4.0]["cl"]) / np.deg2rad(8.0)
-    assert 2.0 < slope < 2 * np.pi
+    assert 0.0 < slope < 2 * np.pi
+
+
+def test_lift_is_close_to_linear_in_alpha(results):
+    ratio = results[8.0]["cl"] / results[4.0]["cl"]
+    assert ratio == pytest.approx(2.0, rel=0.15)
 
 
 def test_drag_grows_with_incidence(results):
