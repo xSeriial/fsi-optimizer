@@ -104,6 +104,54 @@ poetry run python -m src.physics.case src/physics/case/examples/naca2412_air.jso
 
 The boundary conditions live in `ConfigurableLBMSolver` (`src/physics/boundaries.py`), a subclass of `LBMIBMSolver`. With the defaults it is bitwise identical to the base solver, so the benchmark results stay valid.
 
+## Engine (background runs and live results)
+
+`src/engine` runs cases in the background and streams their live results to the UI, the MCP server and agents. Each job runs in its own worker process, at most `max_workers` at a time; further jobs wait in a queue. The API is asyncio:
+
+```python
+import asyncio
+
+from src.engine import Engine
+from src.physics.case import CaseSpec
+
+
+async def main():
+    async with Engine("data/jobs", max_workers=2) as engine:
+        job = await engine.submit(CaseSpec.load("my_case.json"))
+        async for update in engine.subscribe(job.id):
+            print(update.status, update.phase, update.step, update.coefficients)
+            # update.u: latest velocity field (lattice units, float32), every 10th update
+        result = engine.result(job.id)  # CouplingResult
+
+
+if __name__ == "__main__":  # required: workers are spawned processes
+    asyncio.run(main())
+```
+
+| Method | Purpose |
+|---|---|
+| `submit(case)` / `resubmit(id)` | Validate and queue a case; returns the `JobRecord`. |
+| `subscribe(id)` | Async stream of `LiveUpdate`s. The first one is the current state with the latest field, so a late subscriber can draw at once; the stream ends with the terminal update. |
+| `snapshot(id)` | `LiveState`: coefficient history per body and the latest field. |
+| `wait(id)`, `cancel(id)`, `get(id)`, `list()`, `result(id)`, `delete(id)` | Job control and queries. |
+
+Job states are `queued → running → done | failed | cancelled | interrupted`. Persistence:
+- `data/jobs/jobs.sqlite` holds the job records.
+- Each job directory `data/jobs/<id>/` holds `case.json`, the live files (`live.json`, `live_field.npz`, written atomically so other processes can follow a run) and, once the job is done, the result in `result/`, which `python -m src.visualization` can render.
+- A failed job also gets `error.txt` with the traceback.
+
+Only one engine may use a job directory at a time; a second one is refused. When an engine starts, jobs that a previous engine left queued or running are marked `interrupted`; `resubmit` restarts them.
+
+From the command line:
+
+```
+poetry run python -m src.engine run my_case.json --live data/jobs/live.png --report
+poetry run python -m src.engine list
+poetry run python -m src.engine show <job id>
+```
+
+`run` follows the job until it ends (Ctrl-C cancels it). `--live` overwrites a PNG of the speed field during the run, and `--report` saves the plots at the end.
+
 ## Visualization
 
 `src/visualization` draws the results with matplotlib:
