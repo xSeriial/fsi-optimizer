@@ -215,6 +215,10 @@ class LBMIBMSolver:
             KeyError: If ``body_id`` is unknown.
             ValueError: If the new placement leaves the lattice or overlaps
                 another body; the body then stays where it was.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
         """
         old = self.bodies[body_id]
         body = ImmersedBody(
@@ -238,6 +242,10 @@ class LBMIBMSolver:
 
         Raises:
             KeyError: If ``body_id`` is unknown.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
         """
         del self.bodies[body_id]
         del self._geometries[body_id]
