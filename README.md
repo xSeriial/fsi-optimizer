@@ -58,6 +58,52 @@ The run takes the fluid to a steady state and averages the marker loads over a w
 
 `CouplingResult.load(dir)` reads a saved result back. For a full example, run `poetry run python -m src.physics.coupling.demo`; it writes `data/coupling/naca2412_demo/`, which is git-ignored.
 
+## Case definition
+
+A case is one JSON file in physical SI units that describes a whole run. It is what a UI form fills in and what the MCP server and agents exchange. The example `src/physics/case/examples/naca2412_air.json`:
+
+```json
+{
+  "schema_version": 1,
+  "name": "naca2412_air",
+  "domain": {"length": 0.6, "height": 0.3},
+  "fluid": {"preset": "air"},
+  "inflow": {"velocity": 20.0, "profile": "uniform"},
+  "boundaries": {"top": "free_slip", "bottom": "free_slip", "outlet": "zero_gradient"},
+  "bodies": [{
+    "name": "wing",
+    "geometry": {"type": "NACA4", "m": 0.02, "p": 0.4, "t": 0.12, "chord": 0.1},
+    "position": [0.2, 0.15],
+    "angle_of_attack": 5.0,
+    "structure": {
+      "material": {"name": "aluminium_6061_t6"},
+      "supports": [{"type": "ClampCircle", "radius": 0.005}]
+    }
+  }],
+  "numerics": {"cells_per_length": 40, "u_lattice": 0.05, "re_override": 100}
+}
+```
+
+| Block | Content |
+|---|---|
+| `domain` | Channel length and height in m; the inlet is at `x = 0`. |
+| `fluid` | A preset (`"air"`, `"water"`, both at 20 °C), a preset with overrides, or `density` and `kinematic_viscosity`. |
+| `inflow` | Velocity in m/s; `profile` is `uniform` or `parabolic` (the velocity is then the mean, the peak is 1.5×). |
+| `boundaries` | `top` and `bottom`: `free_slip`, `no_slip` or `periodic` (both together). `outlet`: `zero_gradient`, `pressure`, or omitted for automatic (`pressure` when a wall is no-slip, because wall friction needs a pressure drop). |
+| `bodies` | Geometry with lengths in m, `position` in m from the lower-left corner, `angle_of_attack` in degrees (positive pitches the leading edge up), and `structure` (material, supports in m in the body frame, `mode`, `thickness`, `mesh_size` in m) or `null` for a rigid flow-only body. |
+| `numerics` | `cells_per_length` of the reference length (default: the first body's), the lattice velocity `u_lattice`, an optional `re_override`, and `run` with the `CouplingConfig` settings. |
+
+The lattice is derived from these values: `dx = L_ref / cells_per_length` and `dt = u_lattice dx / U`. The simulated Reynolds number is the physical one unless `re_override` is set. A real airfoil in air (Re ≈ 1.3·10⁵) needs far more cells than a quick run can afford, so the override reduces it; the set-up reports both numbers and their ratio. An unstable case (relaxation time `tau < 0.51`, too high a Mach number, a body closer than 2 cells to the edge, overlapping bodies, or supports that fix no node) is rejected with a message that names the value to change.
+
+```
+poetry run python -m src.physics.case src/physics/case/examples/naca2412_air.json --check
+poetry run python -m src.physics.case src/physics/case/examples/naca2412_air.json --report
+```
+
+`--check` prints the derived lattice and the Reynolds numbers without running. Without it, the case runs, and the result is written to `data/cases/<name>/` together with `case.json` and `lattice.json`, which maps the body names to the solver ids. `--report` adds the plots. In Python, use `CaseSpec.load`, `derive` for the lattice set-up, `build_case` and `run_case`.
+
+The boundary conditions live in `ConfigurableLBMSolver` (`src/physics/boundaries.py`), a subclass of `LBMIBMSolver`. With the defaults it is bitwise identical to the base solver, so the benchmark results stay valid.
+
 ## Visualization
 
 `src/visualization` draws the results with matplotlib:
