@@ -100,7 +100,7 @@ def run_case(
             raise FloatingPointError(f"non-finite force at step {sim.step_count}")
         history.append((sim.step_count, cd, cl))
         if len(history) >= 2 * n_win:
-            h = np.array(history)[:, 1:]
+            h = np.array(history[-2 * n_win :])[:, 1:]
             last, prev = h[-n_win:].mean(axis=0), h[-2 * n_win : -n_win].mean(axis=0)
             std = h[-n_win:].std(axis=0)
             converged = bool(
@@ -174,9 +174,19 @@ def save_field_image(sim: LBMIBMSolver, alpha: float, result: dict, path: Path) 
 
 
 def main() -> None:
-    """Runs every angle in ``ALPHAS`` and writes the JSON and PNG results."""
+    """Runs every angle in ``ALPHAS`` and writes the JSON and PNG results.
+
+    Raises:
+        RuntimeError: If a case does not converge within its step cap; nothing
+            is written for that case.
+    """
     for alpha in ALPHAS:
         sim, _, result = run_case(alpha)
+        if not result["converged"]:
+            raise RuntimeError(
+                f"alpha={alpha:g} deg did not converge in {result['steps']} steps "
+                f"(Cd={result['cd']:.4f}, Cl={result['cl']:.4f}); nothing written"
+            )
         path = result_path(alpha)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(result, indent=2))
