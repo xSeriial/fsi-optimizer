@@ -178,6 +178,10 @@ class LBMIBMSolver:
         Raises:
             ValueError: If the body is too close to the lattice edge or to
                 another body.
+
+        Note:
+            The stored spread force is cleared, so ``macroscopic()`` lacks the
+            half-step force correction until the next ``step()``.
         """
         reg = self.regularization if regularization is None else regularization
         body = ImmersedBody(
@@ -194,6 +198,7 @@ class LBMIBMSolver:
         self.bodies[body_id] = body
         self._geometries[body_id] = geometry
         self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
         return body_id
 
     def move_body(
@@ -223,6 +228,7 @@ class LBMIBMSolver:
         check_no_overlap([*others.values(), body], ids=[*others, body_id])
         self.bodies[body_id] = body
         self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
 
     def remove_body(self, body_id: int) -> None:
         """Removes a body.
@@ -236,6 +242,7 @@ class LBMIBMSolver:
         del self.bodies[body_id]
         del self._geometries[body_id]
         self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
 
     def solid_mask(self) -> np.ndarray:
         """Marks the lattice nodes inside any body.
@@ -508,7 +515,7 @@ class LBMIBMCylinder(LBMIBMSolver):
         self.center = center
         self._ring_size()  # validate the marker count before placing anything
         # regularization 0 and the exact ring keep the original calibration
-        self._body_id = self.add_body(
+        self._body_id = super().add_body(
             Cylinder(diameter),
             center,
             marker_set=self._ring(center),
@@ -549,6 +556,23 @@ class LBMIBMCylinder(LBMIBMSolver):
             centroid=np.asarray(center, dtype=float),
         )
 
+    def add_body(self, *args, **kwargs) -> int:
+        """Rejects extra bodies: the wrapper owns exactly one cylinder.
+
+        Args:
+            *args: Ignored.
+            **kwargs: Ignored.
+
+        Returns:
+            Never returns.
+
+        Raises:
+            ValueError: Always; use ``LBMIBMSolver`` for several bodies.
+        """
+        raise ValueError(
+            "LBMIBMCylinder owns exactly one cylinder; use LBMIBMSolver to add bodies"
+        )
+
     def move_body(
         self, body_id: int, position: tuple[float, float], angle: float = 0.0
     ) -> None:
@@ -575,6 +599,7 @@ class LBMIBMCylinder(LBMIBMSolver):
             self._ring(position),
         )
         self._packed = None
+        self._force_grid = np.zeros((2, self.nx, self.ny))
         self.center = (float(position[0]), float(position[1]))
 
     def remove_body(self, body_id: int) -> None:
@@ -616,12 +641,15 @@ class LBMIBMCylinder(LBMIBMSolver):
         return self._body.marker_force
 
     def _stencil(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Returns the 4x4 stencil ``(ix, iy, weights)`` of every marker."""
+        """Returns the 4x4 stencil ``(ix, iy, weights)`` of every marker.
+
+        Legacy helper kept for the unit tests of the cylinder solver.
+        """
         return self._body.stencil
 
     @staticmethod
     def _interpolate(field_: np.ndarray, st) -> np.ndarray:
-        """Interpolates a vector field onto the markers.
+        """Interpolates a vector field onto the markers (legacy test helper).
 
         Args:
             field_: Field values, shape (d, nx, ny).
@@ -635,7 +663,9 @@ class LBMIBMCylinder(LBMIBMSolver):
         return lbm_kernels.interpolate(field_, ix, iy, w)
 
     def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
-        """Spreads marker vectors onto the lattice with the marker volumes.
+        """Spreads marker vectors onto the lattice (legacy test helper).
+
+        Uses the volumes of the single cylinder body only.
 
         Args:
             marker_values: Marker values, shape (n, 2).
