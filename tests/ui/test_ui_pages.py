@@ -1,6 +1,7 @@
 """Simulated-user tests of the editor, jobs and job pages."""
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -93,7 +94,7 @@ async def test_add_body_adds_card(user: User):
     assert _one(user, "body-1-name").value == "ellipse"
 
 
-async def test_run_live_and_results(user: User):
+async def test_run_live_and_results(user: User, tmp_path: Path):
     await user.open("/")
     user.find(marker="run").click()
     await _eventually(lambda: user.find(marker="job-info").elements)
@@ -102,6 +103,11 @@ async def test_run_live_and_results(user: User):
     await _eventually(lambda: _one(user, "overview").source.startswith("data:"))
     await user.should_see(marker="status-done")
     assert len(_one(user, "chart").options["series"]) == 2
+    # following a job must not change the engine's own live history
+    (live_file,) = (tmp_path / "jobs").glob("*/live.json")
+    live = json.loads(live_file.read_text())
+    events = list(zip(live["steps"], live["phases"], strict=True))
+    assert len(events) == len(set(events))
 
     await user.open("/jobs")
     await user.should_see("tiny")

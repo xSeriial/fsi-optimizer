@@ -10,10 +10,13 @@ the job is done, the result tabs reuse the ``src.visualization`` plots.
 from __future__ import annotations
 
 import asyncio
+import copy
 import io
 import json
 import tempfile
+import weakref
 import zipfile
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -141,9 +144,17 @@ async def build(state: AppState, job_id: str) -> None:
         ui.label(f"No job {job_id}.").classes("text-negative")
         ui.link("Back to the jobs", "/jobs")
         return
-    case = engine.case(job_id)
-    setup = derive(case)
-    live = engine.snapshot(job_id)
+    try:
+        case = engine.case(job_id)
+        setup = derive(case)
+    except (OSError, ValueError) as exc:
+        ui.label(f"Cannot read the case of job {job_id}: {exc}").classes(
+            "text-negative"
+        )
+        ui.link("Back to the jobs", "/jobs")
+        return
+    # a private copy: the engine applies every update to its own live state
+    live = copy.deepcopy(engine.snapshot(job_id))
     view: dict[str, Any] = {
         "update": live.latest,
         "u": live.u,
@@ -279,9 +290,14 @@ async def build(state: AppState, job_id: str) -> None:
             return
         results_box.clear()
         # the store is loop-thread only: load the files directly in the thread
-        result = await asyncio.to_thread(
-            CouplingResult.load, engine.job_dir(job_id) / RESULT_DIR
-        )
+        try:
+            result = await asyncio.to_thread(
+                CouplingResult.load, engine.job_dir(job_id) / RESULT_DIR
+            )
+        except (OSError, ValueError, KeyError) as exc:
+            with results_box:
+                ui.label(f"Cannot load the result: {exc}").classes("text-negative")
+            return
         with results_box:
             results_tabs(result, engine, job_id)
 
@@ -434,9 +450,24 @@ def results_tabs(result: CouplingResult, engine: Engine, job_id: str) -> None:
                 ).props("flat")
 
 
-async def _set(image: ui.image, source: Any) -> None:
-    """Awaits a rendered data URL and shows it."""
-    image.set_source(await source)
+_GENERATIONS: weakref.WeakKeyDictionary[ui.image, int] = weakref.WeakKeyDictionary()
+
+
+async def _set(image: ui.image, source: Awaitable[str]) -> None:
+    """Awaits a rendered data URL and shows it unless a newer render started.
+
+    Renders share one lock that is not FIFO, so an older render can finish
+    after a newer one; its result is dropped.
+
+    Args:
+        image: Target image.
+        source: The pending render.
+    """
+    generation = _GENERATIONS.get(image, 0) + 1
+    _GENERATIONS[image] = generation
+    url = await source
+    if _GENERATIONS.get(image) == generation:
+        image.set_source(url)
 
 
 def _body_names(directory: Path, result: CouplingResult) -> dict[int, str]:
