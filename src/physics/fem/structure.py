@@ -55,18 +55,25 @@ class StructuralModel(Protocol):
 
 
 def to_body_frame(
-    placed: PlacedGeometry, points: np.ndarray, vectors: np.ndarray | None = None
+    placed: PlacedGeometry,
+    points: np.ndarray,
+    vectors: np.ndarray | None = None,
+    dx: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """Transforms world points (and vectors) into a body's own frame.
 
     The inverse of ``PlacedGeometry.to_world``: used to bring IBM marker
     positions and forces into the frame the mesh and supports are defined in.
+    The hydrodynamic force on the body at a marker is
+    ``-marker_force * marker_volume`` (see ``ImmersedBody.force_on_body``).
 
     Args:
         placed: The placed body.
         points: World positions, shape (p, 2), in lattice cells.
         vectors: Optional world vectors (e.g. forces), shape (p, 2); only
-            rotated.
+            rotated, never scaled.
+        dx: Size of a lattice cell in m; the body-frame points are multiplied
+            by it (keep 1 for lattice cells, ``mesh.dx`` for the FEM).
 
     Returns:
         A tuple ``(points, vectors)`` in the body frame; ``vectors`` is
@@ -76,4 +83,4 @@ def to_body_frame(
     rot = np.array([[c, -s], [s, c]])
     body = (np.asarray(points, dtype=float) - np.asarray(placed.position)) @ rot
     vec = None if vectors is None else np.asarray(vectors, dtype=float) @ rot
-    return body, vec
+    return body * dx, vec

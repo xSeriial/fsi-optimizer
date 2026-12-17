@@ -92,6 +92,8 @@ class ClampCircle(Support):
         Raises:
             ValueError: If ``radius`` is not positive or nothing is fixed.
         """
+        if not np.all(np.isfinite(self.center)) or not np.isfinite(self.radius):
+            raise ValueError("center and radius must be finite")
         if self.radius <= 0:
             raise ValueError("radius must be positive")
         if not (self.fix_x or self.fix_y):
@@ -141,6 +143,9 @@ class ClampBox(Support):
             ValueError: If a lower bound exceeds its upper bound or nothing is
                 fixed.
         """
+        bounds = (self.xmin, self.xmax, self.ymin, self.ymax)
+        if any(b is not None and np.isnan(b) for b in bounds):
+            raise ValueError("box bounds must not be NaN")
         for lo, hi in ((self.xmin, self.xmax), (self.ymin, self.ymax)):
             if lo is not None and hi is not None and lo > hi:
                 raise ValueError("box bounds must satisfy min <= max")

@@ -46,11 +46,13 @@ class Material:
             raise ValueError("name must not be empty")
         if not np.isfinite(self.youngs_modulus) or self.youngs_modulus <= 0:
             raise ValueError("youngs_modulus must be positive")
-        if not -1.0 < self.poisson_ratio < 0.5:
+        if not np.isfinite(self.poisson_ratio) or not -1.0 < self.poisson_ratio < 0.5:
             raise ValueError("poisson_ratio must be in (-1, 0.5)")
         if not np.isfinite(self.density) or self.density <= 0:
             raise ValueError("density must be positive")
-        if self.yield_strength is not None and self.yield_strength <= 0:
+        if self.yield_strength is not None and not (
+            np.isfinite(self.yield_strength) and self.yield_strength > 0
+        ):
             raise ValueError("yield_strength must be positive or None")
 
     @classmethod
@@ -154,6 +156,7 @@ STANDARD_MATERIALS: dict[str, Material] = {
         Material("copper_c11000", 117e9, 0.34, 8940.0, 70e6),
         Material("pla", 3.5e9, 0.36, 1240.0, 50e6),
         Material("abs", 2.2e9, 0.35, 1040.0, 40e6),
+        # nearly incompressible: expect some volumetric locking in plane strain
         Material("natural_rubber", 2.0e6, 0.49, 920.0, None),
     )
 }
@@ -171,6 +174,8 @@ def get_material(name: str) -> Material:
     Raises:
         ValueError: If the name is unknown.
     """
+    if not isinstance(name, str):
+        raise ValueError(f"material name must be a string, got {name!r}")
     key = name.strip().lower()
     if key not in STANDARD_MATERIALS:
         known = ", ".join(sorted(STANDARD_MATERIALS))

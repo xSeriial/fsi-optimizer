@@ -192,7 +192,13 @@ class FEMSolver:
         if key not in self._factor_cache:
             free = np.setdiff1d(np.arange(self.mesh.n_dofs), fixed)
             k_ff = self.stiffness[free][:, free].tocsc()
-            self._factor_cache[key] = (free, splu(k_ff))
+            try:
+                lu = splu(k_ff)
+            except RuntimeError as exc:
+                raise ValueError(f"singular stiffness matrix: {exc}") from exc
+            if len(self._factor_cache) >= 8:  # keep memory bounded
+                self._factor_cache.pop(next(iter(self._factor_cache)))
+            self._factor_cache[key] = (free, lu)
         return self._factor_cache[key]
 
     def solve_static(

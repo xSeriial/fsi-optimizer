@@ -120,3 +120,37 @@ def test_to_body_frame_inverts_placement():
     np.testing.assert_allclose(pts, body, atol=1e-12)
     np.testing.assert_allclose(back, vec, atol=1e-12)
     assert to_body_frame(placed, placed.to_world(body))[1] is None
+
+
+def test_far_load_points_and_bad_inputs_are_rejected(airfoil_mesh):
+    from src.physics.fem import Material
+
+    far = np.array([[1.0, 1.0]])  # 1 m away: lattice cells passed as metres
+    with pytest.raises(ValueError, match="outline"):
+        surface_loads(airfoil_mesh, far, np.ones((1, 2)))
+    assert surface_loads(airfoil_mesh, far, np.ones((1, 2)), max_distance=2.0).any()
+    with pytest.raises(ValueError):
+        ClampCircle(center=(np.nan, 0.0))
+    with pytest.raises(ValueError):
+        ClampBox(xmin=np.nan)
+    with pytest.raises(ValueError):
+        Material.custom(1e9, 0.3, 1.0, yield_strength=np.inf)
+    with pytest.raises(ValueError):
+        get_material(42)
+
+
+def test_collinear_and_single_point_supports_are_rejected():
+    mesh = mesh_geometry(Rectangle(40.0, 8.0), h=2.0)
+    with pytest.raises(ValueError, match="rigid-body"):  # one pinned corner
+        fixed_dofs(mesh, [ClampCircle(center=(20.0, 4.0), radius=0.1)])
+    with pytest.raises(ValueError, match="rigid-body"):  # rollers on one edge
+        fixed_dofs(mesh, [ClampBox(ymin=-4.0, ymax=-4.0, fix_x=False)])
+    fixed_dofs(mesh, [ClampBox(ymin=-4.0, ymax=-4.0)])  # clamped edge is fine
+
+
+def test_to_body_frame_scales_points():
+    from src.physics.fem import to_body_frame
+
+    placed = Cylinder(10.0).placed((50.0, 40.0))
+    pts, _ = to_body_frame(placed, np.array([[55.0, 40.0]]), dx=0.01)
+    np.testing.assert_allclose(pts, [[0.05, 0.0]])

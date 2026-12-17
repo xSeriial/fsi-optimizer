@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.spatial import Delaunay
+from scipy.spatial import Delaunay, cKDTree
 
 from src.geometry.base import Geometry
 from src.physics.fem.elements import element_areas
@@ -198,8 +198,10 @@ def _triangulate(
         nxt = np.roll(boundary, -1, axis=0)
         mid, rad = (boundary + nxt) / 2, np.linalg.norm(nxt - boundary, axis=1) / 2
         if len(interior):
-            d = np.linalg.norm(interior[:, None] - mid[None], axis=2)
-            interior = interior[(d > rad[None] * 1.05).all(axis=1)]
+            tree = cKDTree(interior)
+            hits = tree.query_ball_point(mid, rad * 1.05)
+            drop = np.unique(np.concatenate([np.asarray(h, int) for h in hits]))
+            interior = np.delete(interior, drop, axis=0)
         points = np.vstack([boundary, interior])
         tris = Delaunay(points).simplices
         c = points[tris].mean(axis=1)

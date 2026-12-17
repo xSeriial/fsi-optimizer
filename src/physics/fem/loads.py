@@ -76,7 +76,12 @@ def boundary_interpolation(
     return mesh.boundary_edges[edge], _edge_shape(t)
 
 
-def surface_loads(mesh: TriMesh6, points: np.ndarray, forces: np.ndarray) -> np.ndarray:
+def surface_loads(
+    mesh: TriMesh6,
+    points: np.ndarray,
+    forces: np.ndarray,
+    max_distance: float | None = None,
+) -> np.ndarray:
     """Distributes point forces on the outline to consistent nodal loads.
 
     Args:
@@ -84,18 +89,33 @@ def surface_loads(mesh: TriMesh6, points: np.ndarray, forces: np.ndarray) -> np.
         points: Force application points in m (body frame), shape (p, 2).
         forces: Forces in N (per unit depth for plane strain with unit
             thickness), shape (p, 2), in the body frame.
+        max_distance: Largest allowed distance of a point from the outline
+            in m; defaults to 3 lattice cells (``3 * mesh.dx``), which covers
+            IBM markers while catching points given in the wrong units or
+            frame.
 
     Returns:
         Global load vector, shape (2 n_nodes,).
 
     Raises:
-        ValueError: If ``points`` and ``forces`` have different shapes.
+        ValueError: If ``points`` and ``forces`` have different shapes or a
+            point lies farther than ``max_distance`` from the outline.
     """
     pts = np.atleast_2d(np.asarray(points, dtype=float))
     f = np.atleast_2d(np.asarray(forces, dtype=float))
     if pts.shape != f.shape or pts.shape[1] != 2:
         raise ValueError("points and forces must both have shape (p, 2)")
-    nodes, w = boundary_interpolation(mesh, pts)
+    edge, t = project_to_boundary(mesh, pts)
+    a = mesh.nodes[mesh.boundary_edges[edge, 0]]
+    b = mesh.nodes[mesh.boundary_edges[edge, 1]]
+    dist = np.linalg.norm(pts - (a + t[:, None] * (b - a)), axis=1)
+    limit = 3.0 * mesh.dx if max_distance is None else max_distance
+    if len(dist) and dist.max() > limit:
+        raise ValueError(
+            f"load point {dist.max():.3g} m from the outline (limit {limit:.3g} m); "
+            "check units (m) and frame (body)"
+        )
+    nodes, w = mesh.boundary_edges[edge], _edge_shape(t)
     load = np.zeros(mesh.n_dofs)
     for c in range(2):
         np.add.at(load, 2 * nodes + c, w * f[:, c, None])
