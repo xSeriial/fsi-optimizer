@@ -20,3 +20,11 @@ The forces are then applied inside the FEM solver.
 The flow resitance parameters like lift and drag coefficients are then optimized under the user-given material and geometry constraints inside a agentic loop.
 
 The loop runs only for a small amount of iterations inside this test environment, due to computational limitations.
+
+## Benchmarks
+
+Reference results (JSON and PNG; the large `.npz` field dumps are git-ignored) are stored in `benchmarks/`. The runner and the benchmark tests read `data/benchmarks` by default; point them at the stored results with:
+
+```
+FSI_BENCHMARK_DIR=benchmarks poetry run pytest tests/benchmarks
+```

@@ -1,8 +1,13 @@
 """Steady cylinder-flow benchmarks for the LBM-IBM solver.
 
 By default runs the 256x128 Re=40 case to a steady state and stores the result
-in ``data/benchmarks/cylinder_re40.json``. The run is slow (minutes), so the
-test suite only *reads* stored results; regenerate the default one with::
+in ``data/benchmarks/cylinder_re40.json``. The folder is read once at import time
+from the ``FSI_BENCHMARK_DIR`` environment variable (default ``data/benchmarks``);
+the results tracked in the repository live in ``benchmarks/``, so run the
+benchmark tests with ``FSI_BENCHMARK_DIR=benchmarks`` to check them.
+
+The run is slow (minutes), so the test suite only *reads* stored results;
+regenerate the default one with::
 
     poetry run python -m src.physics.benchmark_cylinder
 
