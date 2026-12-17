@@ -25,5 +25,16 @@ def test_result_path_encodes_the_sign():
     assert benchmark_airfoil.result_path(4.0, ".png").name == "naca0012_re100_a4.png"
 
 
-def test_source_hash_is_stable():
-    assert benchmark_airfoil.source_hash() == benchmark_airfoil.source_hash()
+def test_source_hash_is_a_stable_sha256():
+    h = benchmark_airfoil.source_hash()
+    assert h == benchmark_airfoil.source_hash()
+    assert len(h) == 64 and int(h, 16) >= 0
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"max_steps": 0}, {"chunk": 0}, {"max_steps": 50}, {"window": 50}],
+)
+def test_run_case_rejects_inputs_that_sample_nothing(kwargs):
+    with pytest.raises(ValueError, match="chunk"):
+        benchmark_airfoil.run_case(0.0, **kwargs)
