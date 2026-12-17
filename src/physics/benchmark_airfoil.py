@@ -26,16 +26,17 @@ from src.physics.lbm_ibm import LBMIBMSolver
 
 RESULT_DIR = Path(__file__).resolve().parents[2] / "data" / "benchmarks"
 ALPHAS = (-4.0, 0.0, 4.0, 8.0)
+_NY = 128
 CASE = {
     "nx": 320,
-    "ny": 128,
+    "ny": _NY,
     "chord": 32.0,
     "re": 100.0,
     "u_inf": 0.05,
     "x_quarter_chord": 96.0,
     # The walls sit on the node rows 0 and ny-1, so the channel centreline is at
     # (ny - 1) / 2; a body at ny / 2 breaks the mirror symmetry by half a cell.
-    "y_center": 63.5,
+    "y_center": (_NY - 1) / 2,
 }
 
 

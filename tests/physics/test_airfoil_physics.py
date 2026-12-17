@@ -19,9 +19,10 @@ from src.physics.lbm_ibm import LBMIBMSolver
 
 
 def _coefficients(alpha_deg: float, steps: int = 1500) -> tuple[float, float]:
-    sim = LBMIBMSolver(nx=160, ny=64, re=60.0, u_inf=0.05, l_ref=16.0)
+    ny = 64
+    sim = LBMIBMSolver(nx=160, ny=ny, re=60.0, u_inf=0.05, l_ref=16.0)
     body = sim.add_body(
-        NACA4.from_code("0012", 16.0), (50.0, 31.5), -np.deg2rad(alpha_deg)
+        NACA4.from_code("0012", 16.0), (50.0, (ny - 1) / 2), -np.deg2rad(alpha_deg)
     )
     sim.run(steps)
     assert np.isfinite(sim.f).all() and sim.max_mach() < 0.3
