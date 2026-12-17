@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,12 @@ def _positive(name: str, *values: float) -> None:
         ValueError: If a value is not finite or not positive.
     """
     for value in values:
-        if not isinstance(value, int | float) or not math.isfinite(value) or value <= 0:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or value <= 0
+        ):
             raise ValueError(f"{name} must be a finite positive number, got {value!r}")
 
 
@@ -173,6 +179,8 @@ class FluidSpec:
         """
         if isinstance(data, str):
             data = {"preset": data}
+        if not isinstance(data, dict):
+            raise ValueError("fluid must be a preset name or an object")
         params = dict(data)
         preset = params.pop("preset", None)
         if preset is not None:
@@ -344,7 +352,8 @@ class BodySpec:
     Attributes:
         name: Unique body name.
         geometry: Shape with lengths in m (``Geometry.to_dict`` format).
-        position: Reference point in m from the lower-left domain corner.
+        position: Reference point in m from the lower-left domain corner
+            (the walls lie on ``y = 0`` and ``y = height``).
         angle_of_attack: Clockwise rotation in degrees (positive pitches the
             leading edge, on the ``-x`` side, up).
         structure: Structural model, or ``None`` for a rigid flow-only body.
@@ -473,6 +482,17 @@ class RunSpec:
     sample_every: int = 10
     snapshot_every: int = 200
 
+    def __post_init__(self) -> None:
+        """Validates the settings with ``CouplingConfig``'s rules.
+
+        Raises:
+            ValueError: If the step counts are inconsistent.
+        """
+        from src.physics.coupling import CouplingConfig
+        from src.physics.fem import UnitScale
+
+        CouplingConfig(UnitScale(1.0, 1.0, 0.05), **asdict(self))
+
 
 @dataclass(frozen=True)
 class NumericsSpec:
@@ -513,7 +533,11 @@ class NumericsSpec:
             _positive("reference_length", self.reference_length)
         if self.re_override is not None:
             _positive("re_override", self.re_override)
-        if not isinstance(self.ibm_iterations, int) or self.ibm_iterations < 1:
+        if (
+            isinstance(self.ibm_iterations, bool)
+            or not isinstance(self.ibm_iterations, int)
+            or self.ibm_iterations < 1
+        ):
             raise ValueError("ibm_iterations must be a positive integer")
 
     @staticmethod
@@ -566,8 +590,11 @@ class CaseSpec:
                 repeat, or a parabolic inlet meets periodic walls.
         """
         object.__setattr__(self, "bodies", tuple(self.bodies))
-        if not self.name:
-            raise ValueError("case name must not be empty")
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", self.name or ""):
+            raise ValueError(
+                f"case name {self.name!r} must be a plain file name "
+                "(letters, digits, '_', '.', '-')"
+            )
         if not self.bodies:
             raise ValueError("a case needs at least one body")
         names = [b.name for b in self.bodies]

@@ -60,7 +60,7 @@ def test_build_case_sets_up_solver_and_coupler():
     assert (sim.nx, sim.ny, sim.l_ref) == (80, 40, 10.0)
     assert sim.re == pytest.approx(0.002 * 0.01 / 1.004e-6)
     assert build.body_ids == {"pin": 0, "plate": 1}
-    assert sim.bodies[1].placed.position == pytest.approx((55.0, 20.0))
+    assert sim.bodies[1].placed.position == pytest.approx((54.5, 19.5))
     assert list(build.coupler.structures) == [0]
     assert build.coupler.config.scale.dx == pytest.approx(1e-3)
     assert build.coupler.config.max_steps == 200
@@ -108,6 +108,10 @@ def test_cli_check_and_errors(tmp_path, capsys):
     assert main([str(path), "--check"]) == 2
     assert "invalid case" in capsys.readouterr().err
     assert main([str(tmp_path / "missing.json"), "--check"]) == 2
+    flow_only = _data()
+    flow_only["bodies"][0]["structure"] = None
+    path.write_text(json.dumps(flow_only))
+    assert main([str(path), "--check"]) == 2
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
@@ -131,7 +135,7 @@ def test_default_case_matches_hand_built_base_solver():
     build = build_case(CaseSpec.from_dict(data))
     assert build.sim.default_boundaries
     base = LBMIBMSolver(nx=80, ny=40, re=build.sim.re, u_inf=0.05, l_ref=10.0)
-    base.add_body(Cylinder(10.0), (25.0, 20.0))
+    base.add_body(Cylinder(10.0), (24.5, 19.5))
     build.sim.run(30)
     base.run(30)
     np.testing.assert_array_equal(build.sim.f, base.f)

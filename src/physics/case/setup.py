@@ -182,6 +182,14 @@ def derive(case: CaseSpec) -> LatticeSetup:
     l_ref = float(num.cells_per_length)
     nx = round(case.domain.length / dx)
     ny = round(case.domain.height / dx)
+    notes: list[str] = []
+    sizes = (("length", case.domain.length, nx), ("height", case.domain.height, ny))
+    for label, size, n in sizes:
+        if not math.isclose(n * dx, size, rel_tol=1e-6):
+            notes.append(
+                f"domain {label} {size:.4g} m is not a multiple of dx; "
+                f"the lattice spans {n * dx:.4g} m"
+            )
     if min(nx, ny) < MIN_CELLS:
         raise ValueError(f"lattice {nx} x {ny} is too small; increase cells_per_length")
     u = num.u_lattice
@@ -205,7 +213,11 @@ def derive(case: CaseSpec) -> LatticeSetup:
     scale = UnitScale(
         dx=dx, u_phys=case.inflow.velocity, u_lattice=u, rho_fluid=case.fluid.density
     )
-    notes: list[str] = []
+    if case.inflow.profile == "parabolic" and "free_slip" in (
+        case.boundaries.top,
+        case.boundaries.bottom,
+    ):
+        notes.append("a parabolic inlet next to a free-slip wall will flatten")
     if not math.isclose(re_sim, re_phys, rel_tol=1e-9):
         notes.append(
             f"Re override: simulating Re = {re_sim:.4g} instead of the physical "
@@ -214,7 +226,8 @@ def derive(case: CaseSpec) -> LatticeSetup:
     bodies = []
     for body in case.bodies:
         geom = body.lattice_geometry(dx)
-        pos = (body.position[0] / dx, body.position[1] / dx)
+        # the domain [0, L] spans node indices -0.5 .. n - 0.5 (half-way walls)
+        pos = (body.position[0] / dx - 0.5, body.position[1] / dx - 0.5)
         angle = -np.deg2rad(body.angle_of_attack)
         bbox = tuple(float(v) for v in geom.placed(pos, angle).bbox())
         c = EDGE_CLEARANCE

@@ -152,7 +152,12 @@ class ConfigurableLBMSolver(LBMIBMSolver):
 
     @property
     def default_boundaries(self) -> bool:
-        """Whether the boundaries equal those of ``LBMIBMSolver``."""
+        """Tells whether the boundaries equal those of ``LBMIBMSolver``.
+
+        Returns:
+            ``True`` for free-slip walls, a uniform inlet and a zero-gradient
+            outlet.
+        """
         return (self.top, self.bottom, self.inlet_profile, self.outlet) == (
             "free_slip",
             "free_slip",

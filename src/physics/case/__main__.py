@@ -37,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         case = CaseSpec.load(args.case)
         build = build_case(case)
+        if not build.coupler.structures:
+            raise ValueError("give at least one body a structure to run the case")
     except (OSError, ValueError) as exc:
         print(f"invalid case: {exc}", file=sys.stderr)
         return 2

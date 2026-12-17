@@ -105,6 +105,11 @@ def _mutate(path, value):
         (("numerics", "u_lattice"), 0.4, "u_lattice"),
         (("numerics", "run"), {"max_step": 1}, "run settings"),
         (("name",), "", "name"),
+        (("name",), "../x", "name"),
+        (("fluid",), [1], "fluid"),
+        (("numerics", "ibm_iterations"), True, "ibm_iterations"),
+        (("numerics", "cells_per_length"), True, "cells_per_length"),
+        (("numerics", "run"), {"window": 10}, "window"),
     ],
 )
 def test_invalid_cases_raise(path, value, match):
@@ -137,7 +142,7 @@ def test_derive_physical_case():
     assert s.dt == pytest.approx(0.05 * 1e-3 / 0.01)
     assert s.nu_simulated_physical == pytest.approx(1.004e-6)
     assert s.warnings == ()
-    assert s.bodies[0].position == pytest.approx((50.0, 40.0))
+    assert s.bodies[0].position == pytest.approx((49.5, 39.5))
     assert s.bodies[0].reference_length == pytest.approx(10.0)
     d = json.loads(json.dumps(s.to_dict()))
     assert d["cells"] == 16000 and "Re physical" in s.summary()
@@ -173,6 +178,15 @@ def test_derive_parabolic_mach_and_coarse_body_warning():
     s = derive(CaseSpec.from_dict(data))
     assert s.mach == pytest.approx(0.075 * 3**0.5)
     assert any("only 6" in w for w in s.warnings)
+
+
+def test_derive_warns_about_rounding_and_parabolic_free_slip():
+    data = _base()
+    data["domain"]["length"] = 0.2004
+    data["inflow"]["profile"] = "parabolic"
+    s = derive(CaseSpec.from_dict(data))
+    assert any("multiple of dx" in w for w in s.warnings)
+    assert any("free-slip" in w for w in s.warnings)
 
 
 def test_angle_of_attack_is_clockwise():
