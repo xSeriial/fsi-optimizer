@@ -132,6 +132,11 @@ def test_schema_v1_files_still_load(short_run, tmp_path):
     run = result.save(tmp_path / "v1")
     summary = json.loads((run / "summary.json").read_text())
     summary["schema_version"] = 1
+    for b in summary["bodies"]:  # strip the keys version 2 added
+        b["peak"].pop("max_equivalent_strain")
+        b["mean"].pop("max_equivalent_strain")
+        for row in b["snapshots"]:
+            row.pop("max_equivalent_strain")
     (run / "summary.json").write_text(json.dumps(summary))
     with np.load(run / "fields.npz") as npz:
         arrays = {
@@ -147,3 +152,5 @@ def test_schema_v1_files_still_load(short_run, tmp_path):
         body.strain, ref.strain, atol=1e-9 * np.abs(ref.strain).max()
     )
     assert np.all(body.strain_envelope <= ref.strain_envelope * (1 + 1e-9))
+    assert body.peak["max_equivalent_strain"] > 0
+    assert all(r["max_equivalent_strain"] is None for r in body.snapshots)

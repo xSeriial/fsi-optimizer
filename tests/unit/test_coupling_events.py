@@ -69,3 +69,12 @@ def test_live_monitor_writes_png(tmp_path):
         LiveMonitor(quantity="pressure")
     with pytest.raises(ValueError):
         LiveMonitor(every=0)
+
+
+def test_done_event_field_follows_field_every():
+    events: list[ProgressEvent] = []
+    with pytest.warns(RuntimeWarning):
+        _coupler().run(on_progress=events.append, field_every=4)
+    done = events[-1]
+    assert done.phase == "done" and done.result is not None
+    assert (done.u is not None) == (done.index % 4 == 0)

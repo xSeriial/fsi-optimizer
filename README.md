@@ -77,7 +77,10 @@ To watch a run live, pass a `LiveMonitor` as the progress callback:
 
 ```python
 from src.visualization import LiveMonitor
-result = coupler.run(on_progress=LiveMonitor(save_to="data/coupling/live.png"), field_every=10)
+
+result = coupler.run(
+    on_progress=LiveMonitor(save_to="data/coupling/live.png"), field_every=10
+)
 ```
 
 With an interactive matplotlib backend a window updates during the run; headless, the PNG is overwritten. When the run ends, the figure switches to the overview. Every plot function takes a matplotlib `Axes` and returns its artists, so a later UI can embed the plots.

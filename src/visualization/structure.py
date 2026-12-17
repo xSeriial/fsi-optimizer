@@ -158,17 +158,21 @@ def plot_structure(
         The contour mappable.
 
     Raises:
-        ValueError: If the quantity has no envelope but ``envelope`` is set.
+        ValueError: If the quantity has no envelope but ``envelope`` is set,
+            or ``envelope`` and ``source`` are combined.
     """
     q = QUANTITIES[quantity]
     src = body if source is None else source
     if envelope:
+        if source is not None:
+            raise ValueError("envelope plots use the stored envelope, not source")
         if q.envelope is None:
             raise ValueError(f"{quantity} has no envelope")
         values = np.asarray(getattr(body, q.envelope))
     else:
         values = quantity_values(src, body.spec, quantity)
-    factor, unit = style.si_prefix(float(np.max(np.abs(values), initial=0.0)), q.unit)
+    top = vmax if vmax is not None else float(np.max(np.abs(values), initial=0.0))
+    factor, unit = style.si_prefix(top, q.unit)
     shown = values / factor
 
     nodes, disp = body.nodes, np.asarray(src.displacement)
@@ -251,18 +255,17 @@ def plot_structure_in_flow(
     """
     dx = fields.scale_of(result).dx
     flow = plot_flow(ax, result, flow_quantity, bodies=False)
+    # one colour scale for all bodies so that the single colour bar holds
+    vmax = max(
+        float(np.max(np.abs(quantity_values(b, b.spec, quantity)), initial=0.0))
+        for b in result.bodies.values()
+    )
     parts = [
         plot_structure(
-            ax,
-            body,
-            dx,
-            quantity,
-            deformed=False,
-            frame="world",
-            supports=False,
-            colorbar=i == 0,
-        )  # fmt: skip
+            ax, body, dx, quantity, deformed=False, frame="world",
+            supports=False, colorbar=i == 0, vmax=vmax or None,
+        )
         for i, body in enumerate(result.bodies.values())
-    ]
+    ]  # fmt: skip
     ax.set_title(f"{flow_quantity} (mean) and {QUANTITIES[quantity].label}")
     return flow, parts

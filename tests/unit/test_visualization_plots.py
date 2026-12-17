@@ -122,3 +122,9 @@ def test_rebuilt_solver_reproduces_mean_solution(result):
         CouplingResult.load(result.save(__import__("tempfile").mkdtemp())),
         CouplingResult,
     )
+
+
+def test_envelope_with_source_is_rejected(ax, result):
+    body = result.bodies[0]
+    with pytest.raises(ValueError, match="source"):
+        plot_structure(ax, body, SCALE.dx, "von_mises", envelope=True, source=body)

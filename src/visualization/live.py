@@ -47,7 +47,9 @@ class LiveMonitor:
 
         Args:
             quantity: ``"speed"`` or ``"vorticity"`` (pressure needs the
-                density, which events do not carry).
+                density, which events do not carry). Events carry no solid
+                mask, so vorticity also shows the immersed-boundary layer at
+                the body edges.
             every: Redraw interval in events.
             save_to: Optional PNG path for headless monitoring.
             interactive: Force on-screen refresh on or off; by default on when
@@ -154,6 +156,12 @@ class LiveMonitor:
         if self.interactive:
             self.figure.canvas.draw_idle()
             plt.pause(0.001)
+
+    def close(self) -> None:
+        """Closes the monitor's figure (e.g. after a failed run)."""
+        if self.figure is not None:
+            plt.close(self.figure)
+            self.figure = None
 
     def _finish(self, event: ProgressEvent) -> None:
         if self.figure is not None:

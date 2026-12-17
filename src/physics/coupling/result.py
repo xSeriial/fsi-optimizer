@@ -14,9 +14,10 @@ Lattice fields are in lattice units, indexed ``[x, y]``; body arrays are SI in
 the body frame (m, N/m, Pa). ``CouplingResult.load`` restores a saved result.
 
 Schema history: version 2 added the body arrays ``strain`` and
-``strain_envelope``. Version 1 files still load: their strain is derived from
-the stored stress, and their strain envelope falls back to the equivalent
-strain of the mean load (a lower bound).
+``strain_envelope`` and the ``max_equivalent_strain`` summary keys. Version 1
+files still load: their strain is derived from the stored stress, their strain
+envelope falls back to the equivalent strain of the mean load (a lower bound),
+and the per-snapshot ``max_equivalent_strain`` is ``None``.
 """
 
 from __future__ import annotations
@@ -261,6 +262,12 @@ class CouplingResult:
             i = int(b["body_id"])
             if summary["schema_version"] == 1:
                 _upgrade_v1_body(arrays, i, b["spec"])
+                # backfill the v2 summary keys (snapshot values are unknown)
+                b["peak"]["max_equivalent_strain"] = float(
+                    arrays[f"body{i}.strain_envelope"].max(initial=0.0)
+                )
+                for row in b["snapshots"]:
+                    row.setdefault("max_equivalent_strain", None)
             bodies[i] = BodyCouplingResult(
                 body_id=i,
                 geometry=b["geometry"],
