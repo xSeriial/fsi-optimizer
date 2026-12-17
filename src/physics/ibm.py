@@ -151,7 +151,9 @@ class ImmersedBody:
         self.placed = placed
         self.nx, self.ny, self.spacing = nx, ny, spacing
         self.regularization = regularization
-        self.marker_set: MarkerSet = marker_set or placed.markers(spacing)
+        self.marker_set: MarkerSet = (
+            marker_set if marker_set is not None else placed.markers(spacing)
+        )
         self.validate_inside()
         self.stencil = build_stencil(self.marker_set.points, nx, ny)
         self.marker_volume = calibrate_volumes(
@@ -237,22 +239,29 @@ class ImmersedBody:
         return float((r[:, 0] * f[:, 1] - r[:, 1] * f[:, 0]).sum())
 
 
-def check_no_overlap(bodies: list[ImmersedBody], clearance: float = 4.0) -> None:
+def check_no_overlap(
+    bodies: list[ImmersedBody],
+    clearance: float = 4.0,
+    ids: list[int] | None = None,
+) -> None:
     """Rejects bodies that overlap or sit closer than ``clearance`` cells.
 
     Args:
         bodies: Bodies in one lattice frame.
+        ids: Labels used in the error message, one per body; the list
+            positions if omitted.
         clearance: Minimum allowed gap in lattice cells (the delta stencils of
             two bodies must not share nodes, so keep this at least 4).
 
     Raises:
         ValueError: If any pair is closer than ``clearance``.
     """
+    labels = ids if ids is not None else list(range(len(bodies)))
     for i, a in enumerate(bodies):
         for j in range(i + 1, len(bodies)):
             gap = a.clearance_to(bodies[j])
             if gap < clearance:
                 raise ValueError(
-                    f"bodies {i} and {j} are closer than {clearance} cells "
-                    f"(gap {gap:.2f})"
+                    f"bodies {labels[i]} and {labels[j]} are closer than "
+                    f"{clearance} cells (gap {gap:.2f})"
                 )
