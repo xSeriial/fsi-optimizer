@@ -23,8 +23,8 @@ The loop runs only for a small amount of iterations inside this test environment
 
 ## Benchmarks
 
-Reference results (JSON and PNG; the large `.npz` field dumps are git-ignored) are stored in `benchmarks/`. The runner and the benchmark tests read `data/benchmarks` by default; point them at the stored results with:
+Reference results (JSON and PNG) are tracked in `data/benchmarks/`; the large `.npz` field dumps stay local (git-ignored). The benchmark tests read them directly:
 
 ```
-FSI_BENCHMARK_DIR=benchmarks poetry run pytest tests/benchmarks
+poetry run pytest tests/benchmarks
 ```
