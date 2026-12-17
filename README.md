@@ -51,11 +51,39 @@ result.save("data/coupling/my_run")
 
 The run takes the fluid to a steady state and averages the marker loads over a window. The FEM then solves the mean load and every snapshot, which gives the mean and the peak stress, the von Mises envelope and the minimum safety factor.
 
-`CouplingResult` is the data contract for visualization (`schema_version` 1):
+`CouplingResult` is the data contract for visualization (`schema_version` 2):
 - `summary.json` holds the configuration, the scalar results and the convergence history.
-- `fields.npz` holds the lattice fields (`rho`, `u`, `u_mean`, `solid_mask`) and, per body, the mesh, displacement, stress, envelopes and marker loads.
+- `fields.npz` holds the lattice fields (`rho`, `u`, `u_mean`, `solid_mask`) and, per body, the mesh, displacement, stress, strain, envelopes and marker loads.
+- Version 2 added `strain` and `strain_envelope`. Version 1 files still load; their strain is derived from the stored stress.
 
 `CouplingResult.load(dir)` reads a saved result back. For a full example, run `poetry run python -m src.physics.coupling.demo`; it writes `data/coupling/naca2412_demo/`, which is git-ignored.
+
+## Visualization
+
+`src/visualization` draws the results with matplotlib:
+- the flow: speed, vorticity or pressure, with streamlines
+- the structure on the deformed mesh: von Mises stress, equivalent strain, stress and strain components, and displacement, plus their peak values over the snapshots
+- the force-coefficient history and the peak value of each snapshot
+
+To render a saved result:
+
+```
+poetry run python -m src.visualization data/coupling/naca2412_demo --animate
+```
+
+This writes `overview.png`, `flow_*.png`, `structure_*.png` and `snapshots.gif` into the result directory.
+
+To watch a run live, pass a `LiveMonitor` as the progress callback:
+
+```python
+from src.visualization import LiveMonitor
+
+result = coupler.run(
+    on_progress=LiveMonitor(save_to="data/coupling/live.png"), field_every=10
+)
+```
+
+With an interactive matplotlib backend a window updates during the run; headless, the PNG is overwritten. When the run ends, the figure switches to the overview. Every plot function takes a matplotlib `Axes` and returns its artists, so a later UI can embed the plots.
 
 ## Benchmarks
 

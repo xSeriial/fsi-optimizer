@@ -231,3 +231,28 @@ def von_mises(
     return np.sqrt(
         0.5 * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2) + 3 * sxy**2
     )
+
+
+def equivalent_strain(
+    strain: np.ndarray, poisson_ratio: float = 0.0, plane_strain: bool = True
+) -> np.ndarray:
+    """Computes the von Mises equivalent strain ``sqrt(2/3 e':e')``.
+
+    Args:
+        strain: Voigt strains ``[exx, eyy, gxy]`` (engineering shear), shape
+            (..., 3).
+        poisson_ratio: Needed for the out-of-plane strain in plane stress.
+        plane_strain: Whether ``ezz = 0`` (plane strain) or
+            ``ezz = -nu / (1 - nu) (exx + eyy)`` (plane stress).
+
+    Returns:
+        Equivalent strain, shape (...); ``gxy / sqrt(3)`` for pure shear.
+    """
+    exx, eyy, gxy = strain[..., 0], strain[..., 1], strain[..., 2]
+    if plane_strain:
+        ezz = np.zeros_like(exx)
+    else:
+        ezz = -poisson_ratio / (1 - poisson_ratio) * (exx + eyy)
+    return (np.sqrt(2) / 3) * np.sqrt(
+        (exx - eyy) ** 2 + (eyy - ezz) ** 2 + (ezz - exx) ** 2 + 1.5 * gxy**2
+    )

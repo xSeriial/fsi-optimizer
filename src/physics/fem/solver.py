@@ -22,6 +22,7 @@ from scipy.sparse.linalg import splu
 from src.physics.fem.elements import (
     element_mass,
     element_stiffness,
+    equivalent_strain,
     nodal_strains,
     von_mises,
 )
@@ -45,6 +46,8 @@ class FEMResult:
         load: Global load vector in N, shape (2 n,).
         reaction: Global support reactions in N, shape (2 n,); zero at free
             DOFs.
+        strain: Nodal-averaged strain ``[exx, eyy, gxy]`` (engineering shear),
+            shape (n, 3).
     """
 
     mesh: TriMesh6
@@ -55,6 +58,20 @@ class FEMResult:
     von_mises: np.ndarray
     load: np.ndarray
     reaction: np.ndarray = field(repr=False)
+    strain: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)), repr=False)
+
+    @property
+    def equivalent_strain(self) -> np.ndarray:
+        """Returns the nodal von Mises equivalent strain, shape (n,)."""
+        return equivalent_strain(
+            self.strain, self.material.poisson_ratio, self.mode == "plane_strain"
+        )
+
+    @property
+    def max_equivalent_strain(self) -> float:
+        """Returns the largest nodal equivalent strain."""
+        eq = self.equivalent_strain
+        return float(eq.max()) if eq.size else 0.0
 
     @property
     def max_displacement(self) -> float:
@@ -108,6 +125,7 @@ class FEMResult:
             "max_displacement_m": self.max_displacement,
             "max_von_mises_pa": self.max_von_mises,
             "safety_factor": self.safety_factor,
+            "max_equivalent_strain": self.max_equivalent_strain,
             "compliance_j": self.compliance,
             "nodes": self.mesh.n_nodes,
             "elements": len(self.mesh.elements),
@@ -225,7 +243,7 @@ class FEMSolver:
         u[free] = lu.solve(load[free])
         reaction = self.stiffness @ u - load
         reaction[free] = 0.0
-        stress, vm = self._stresses(u)
+        strain, stress, vm = self._recover(u)
         self.last_result = FEMResult(
             mesh=self.mesh,
             material=self.material,
@@ -235,20 +253,27 @@ class FEMSolver:
             von_mises=vm,
             load=load,
             reaction=reaction,
+            strain=strain,
         )
         return self.last_result
 
-    def _stresses(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        strain = nodal_strains(self._coords, u[self._elem_dofs])  # (m, 6, 3)
-        sig = strain @ self.d_matrix.T
+    def _recover(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Recovers nodal-averaged strain, stress and von Mises stress."""
+        eps = nodal_strains(self._coords, u[self._elem_dofs])  # (m, 6, 3)
         n = self.mesh.n_nodes
         idx = self.mesh.elements.ravel()
         count = np.bincount(idx, minlength=n).astype(float)
-        stress = np.stack(
-            [np.bincount(idx, sig[..., c].ravel(), n) / count for c in range(3)],
+        strain = np.stack(
+            [np.bincount(idx, eps[..., c].ravel(), n) / count for c in range(3)],
             axis=1,
         )
+        stress = strain @ self.d_matrix.T  # linear: averaging commutes with D
         vm = von_mises(stress, self.material.poisson_ratio, self.mode == "plane_strain")
+        return strain, stress, vm
+
+    def _stresses(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Recovers nodal-averaged stress and von Mises stress."""
+        _, stress, vm = self._recover(u)
         return stress, vm
 
     # --- StructuralModel protocol ----------------------------------------------

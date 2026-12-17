@@ -17,7 +17,8 @@ fsi-optimizer/
 │   ├── engine # System-design layer (Async and persistance)
 │   ├── geometry # Parametric CAD / Signed- Distance-Field generator
 │   ├── mcp_server # MCP interface
-│   └── physics # Physics engines (LBM, FEM, coupler)
+│   ├── physics # Physics engines (LBM, FEM, coupler)
+│   └── visualization # Plots, reports and live monitoring (matplotlib)
 └── tests # Unit and Physics validation tests (pytest)
 ```
 
