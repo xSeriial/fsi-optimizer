@@ -18,6 +18,7 @@ fsi-optimizer/
 │   ├── geometry # Parametric CAD / Signed- Distance-Field generator
 │   ├── mcp_server # MCP interface
 │   ├── physics # Physics engines (LBM, FEM, coupler)
+│   ├── ui # NiceGUI web app (case editor, live runs, results)
 │   └── visualization # Plots, reports and live monitoring (matplotlib)
 └── tests # Unit and Physics validation tests (pytest)
 ```

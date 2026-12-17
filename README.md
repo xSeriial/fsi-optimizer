@@ -152,6 +152,21 @@ poetry run python -m src.engine show <job id>
 
 `run` follows the job until it ends (Ctrl-C cancels it). `--live` overwrites a PNG of the speed field during the run, and `--report` saves the plots at the end.
 
+## Web UI
+
+A local web app (NiceGUI) to set up a case, run it and look at the results:
+
+```
+poetry run python -m src.ui            # http://127.0.0.1:8080
+poetry run python -m src.ui --show --workers 2 --root data/jobs --port 8080
+```
+
+- **Editor (`/`)**: forms for the domain, fluid and inflow, wall and outlet boundaries, bodies (geometry, position, angle of attack), and each body's material, analysis mode and supports. Numerics are in a collapsed section. Next to the forms, a preview of the set-up and the derived lattice (grid, dx/dt, Mach, tau, physical vs simulated Re) update as you type, with errors and warnings below. Load an example, upload or download the case JSON, and **Run**, which is disabled while the case is invalid.
+- **Job (`/jobs/<id>`)**: live Cd/Cl curves per body and the latest speed or vorticity field while the job runs. Once it is done, the tabs show the overview, the flow (mean/final, streamlines), the stress and strain in each structure, the peak-load snapshots, and downloads (case, summary, report PNGs as a zip). A failed job shows its traceback.
+- **Jobs (`/jobs`)**: all jobs with status, step, runtime and the latest coefficients; cancel, run again, delete, or load a job's case into the editor.
+
+The app is for one local user: it has no login, and all browser tabs share the editor draft. It runs one engine on the job root, so it cannot share that root with another engine (for example `python -m src.engine run`) at the same time.
+
 ## Visualization
 
 `src/visualization` draws the results with matplotlib:
