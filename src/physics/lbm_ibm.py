@@ -130,7 +130,7 @@ class LBMIBMSolver:
                 relaxation time is not above 0.5.
         """
         if l_ref <= 0 or re <= 0 or marker_spacing <= 0:
-            raise ValueError("diameter, re and marker_spacing must be positive")
+            raise ValueError("l_ref, re and marker_spacing must be positive")
         if not 0 < u_inf < 0.3:
             raise ValueError("u_inf must be in (0, 0.3) to stay in the low-Mach limit")
         self.nx, self.ny, self.re, self.u_inf = nx, ny, re, u_inf
@@ -145,7 +145,7 @@ class LBMIBMSolver:
         self.bodies: dict[int, ImmersedBody] = {}
         self._geometries: dict[int, Geometry] = {}
         self._next_id = 0
-        self._packed: tuple | None = None
+        self._packed: tuple | None = None  # () when there are no bodies
         self._force_grid = np.zeros((2, nx, ny))
         self.step_count = 0
         self.reset()
@@ -188,8 +188,8 @@ class LBMIBMSolver:
             reg,
             marker_set,
         )
-        check_no_overlap([*self.bodies.values(), body])
         body_id = self._next_id
+        check_no_overlap([*self.bodies.values(), body], ids=[*self.bodies, body_id])
         self._next_id += 1
         self.bodies[body_id] = body
         self._geometries[body_id] = geometry
@@ -219,7 +219,8 @@ class LBMIBMSolver:
             self.marker_spacing,
             old.regularization,
         )
-        check_no_overlap([b for i, b in self.bodies.items() if i != body_id] + [body])
+        others = {i: b for i, b in self.bodies.items() if i != body_id}
+        check_no_overlap([*others.values(), body], ids=[*others, body_id])
         self.bodies[body_id] = body
         self._packed = None
 
@@ -281,7 +282,7 @@ class LBMIBMSolver:
 
         Returns:
             ``(ix, iy, w, vol, slices)`` where ``slices`` maps each body id to
-            its marker range, or ``None`` if there are no bodies.
+            its marker range, or an empty tuple if there are no bodies.
         """
         if self._packed is None:
             if not self.bodies:
@@ -620,11 +621,29 @@ class LBMIBMCylinder(LBMIBMSolver):
 
     @staticmethod
     def _interpolate(field_: np.ndarray, st) -> np.ndarray:
+        """Interpolates a vector field onto the markers.
+
+        Args:
+            field_: Field values, shape (d, nx, ny).
+            st: Stencil ``(ix, iy, weights)`` from ``_stencil``.
+
+        Returns:
+            Marker values, shape (n, d).
+        """
         ix, iy, w = st
         field_ = np.ascontiguousarray(field_, dtype=np.float64)
         return lbm_kernels.interpolate(field_, ix, iy, w)
 
     def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
+        """Spreads marker vectors onto the lattice with the marker volumes.
+
+        Args:
+            marker_values: Marker values, shape (n, 2).
+            st: Stencil ``(ix, iy, weights)`` from ``_stencil``.
+
+        Returns:
+            Lattice field, shape (2, nx, ny).
+        """
         ix, iy, w = st
         return lbm_kernels.spread(
             np.ascontiguousarray(marker_values, dtype=np.float64),
