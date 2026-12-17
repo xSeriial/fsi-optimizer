@@ -227,5 +227,6 @@ __marimo__/
 # Local object store & state; only the benchmark results (JSON, PNG) are tracked
 /data/*
 !/data/benchmarks/
-/data/benchmarks/*.npz
-
+/data/benchmarks/*
+!/data/benchmarks/*.json
+!/data/benchmarks/*.png
