@@ -37,6 +37,16 @@ def test_a_diverged_run_aborts_instead_of_writing_nan(monkeypatch):
         run_case(nx=64, ny=48, cx=24.0, diameter=8.0, max_steps=300)
 
 
+def test_cylinder_sits_on_the_channel_centreline():
+    from src.physics.benchmark_cylinder import run_case
+
+    sim, result = run_case(
+        nx=64, ny=48, cx=24.0, diameter=8.0, max_steps=200, chunk=50, window=100
+    )
+    assert sim.center == (24.0, 23.5)  # walls on rows 0 and 47 -> (ny - 1) / 2
+    assert result["params"]["center_y"] == 23.5
+
+
 def test_niu_setup_matches_the_paper():
     s = niu2006.SETUP
     assert (s["nx"], s["ny"], s["diameter"]) == (800, 800, 20.0)
