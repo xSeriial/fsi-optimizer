@@ -94,8 +94,12 @@ def run_case(
         JSON-serialisable result dictionary.
 
     Raises:
+        ValueError: If ``chunk`` is not positive or ``max_steps`` or ``window`` is
+            smaller than ``chunk`` (no coefficient would be sampled).
         FloatingPointError: If a coefficient becomes NaN or infinite.
     """
+    if chunk <= 0 or max_steps < chunk or window < chunk:
+        raise ValueError("chunk must be positive and max_steps, window >= chunk")
     c = CASE
     sim = LBMIBMSolver(
         nx=c["nx"], ny=c["ny"], re=c["re"], u_inf=c["u_inf"], l_ref=c["chord"]
@@ -207,9 +211,8 @@ def main() -> None:
         path.write_text(json.dumps(result, indent=2))
         save_field_image(sim, alpha, result, result_path(alpha, ".png"))
         print(
-            f"alpha={alpha:+.0f} deg: converged={result['converged']} "
-            f"steps={result['steps']} Cd={result['cd']:.4f} Cl={result['cl']:.4f} "
-            f"({runtime:.0f} s)"
+            f"alpha={alpha:+.0f} deg: steps={result['steps']} "
+            f"Cd={result['cd']:.4f} Cl={result['cl']:.4f} ({runtime:.0f} s)"
         )
 
 
