@@ -1,4 +1,12 @@
-"""Physics validation of airfoil forces on a small domain (fast)."""
+"""Physics validation of airfoil forces on a small domain (fast).
+
+The run is short (1500 steps on a 160x64 lattice with a 16-cell chord), so it is
+not converged: damped pressure waves still add to the forces. The bands are
+numerical tolerances taken from the observed, bit-reproducible values with a
+margin of about 1.5: lift mismatch between +-6 deg 5.3% (band 8%), drag mismatch
+0.4% (band 5%) and |Cl(0)| / Cd 1.1% (band 2%). The converged, larger-domain
+version of these checks is in ``tests/benchmarks/test_naca0012.py``.
+"""
 
 import numpy as np
 import pytest
