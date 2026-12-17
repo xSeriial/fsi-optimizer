@@ -78,7 +78,10 @@ def build(state: AppState) -> None:
         ui.navigate.to(f"/jobs/{job.id}")
 
     def delete(job_id: str) -> None:
-        engine.delete(job_id)
+        try:
+            engine.delete(job_id)
+        except (KeyError, ValueError) as exc:  # e.g. it started meanwhile
+            ui.notify(str(exc), type="warning")
         jobs.refresh()
 
     def edit(job_id: str) -> None:

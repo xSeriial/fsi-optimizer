@@ -9,6 +9,7 @@ redraws at most every 0.25 s, rendering off the event loop.
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -150,6 +151,7 @@ async def build(state: AppState) -> None:
         state: The shared app state.
     """
     dirty = {"value": True, "busy": False}
+    shown: dict[str, CaseDraft | None] = {"draft": None}  # draft the form edits
     validation: dict[str, Validation] = {"value": Validation()}
 
     def changed() -> None:
@@ -162,6 +164,7 @@ async def build(state: AppState) -> None:
     @ui.refreshable
     def form() -> None:
         d = draft()
+        shown["draft"] = d
         data = d.data
         with section("Case", "description"):
             ui.input(
@@ -283,6 +286,9 @@ async def build(state: AppState) -> None:
         run_button.set_enabled(v.ok)
 
     async def refresh() -> None:
+        if shown["draft"] is not state.draft:  # another tab loaded a case
+            form.refresh()
+            dirty["value"] = True
         if not dirty["value"] or dirty["busy"]:
             return
         dirty["value"], dirty["busy"] = False, True
@@ -293,7 +299,7 @@ async def build(state: AppState) -> None:
             image.set_source(
                 await render.arender_axes(
                     preview.draw_case_preview,
-                    draft().data,
+                    copy.deepcopy(draft().data),  # edits continue meanwhile
                     v.setup,
                     figsize=preview.preview_size(draft().data),
                 )
