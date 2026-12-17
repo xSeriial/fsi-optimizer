@@ -58,6 +58,8 @@ def test_config_round_trip_and_validation():
         CouplingConfig(SCALE, snapshot_every=15, sample_every=10)
     with pytest.raises(ValueError):
         CouplingConfig(SCALE, window=50, chunk=100)
+    with pytest.raises(ValueError, match="average_steps"):
+        CouplingConfig(SCALE, average_steps=105, sample_every=10)
     with pytest.raises(ValueError):
         CouplingConfig.from_dict({"max_steps": 3})
 
@@ -77,7 +79,9 @@ def short_run():
     )
     coupler = OneWayCoupler(sim, cfg)
     coupler.attach(body, _spec())
-    return coupler, coupler.run()
+    with pytest.warns(RuntimeWarning, match="not steady"):
+        result = coupler.run()
+    return coupler, result
 
 
 def test_run_result_shape(short_run):

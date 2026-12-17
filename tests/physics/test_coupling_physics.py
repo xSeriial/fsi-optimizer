@@ -26,7 +26,9 @@ def _run(u_phys=1.0, snapshot_every=10):
     )
     coupler = OneWayCoupler(sim, cfg)
     coupler.attach(body, SPEC)
-    return coupler, coupler.run()
+    with pytest.warns(RuntimeWarning, match="not steady"):
+        result = coupler.run()
+    return coupler, result
 
 
 @pytest.fixture(scope="module")

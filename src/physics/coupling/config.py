@@ -133,6 +133,8 @@ class CouplingConfig:
             raise ValueError("rtol must be positive")
         if self.sample_every <= 0 or self.average_steps < self.sample_every:
             raise ValueError("need sample_every > 0 and average_steps >= it")
+        if self.average_steps % self.sample_every:
+            raise ValueError("average_steps must be a multiple of sample_every")
         if self.snapshot_every <= 0 or self.snapshot_every % self.sample_every:
             raise ValueError("snapshot_every must be a multiple of sample_every")
 

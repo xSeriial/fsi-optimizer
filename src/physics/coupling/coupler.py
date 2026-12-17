@@ -13,6 +13,8 @@ and a transient structure and is not part of this module yet.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 from tqdm import tqdm
 
@@ -45,6 +47,7 @@ class OneWayCoupler:
         self.config = config
         self.structures: dict[int, FEMSolver] = {}
         self.specs: dict[int, StructureSpec] = {}
+        self._points: dict[int, np.ndarray] = {}
 
     def attach(self, body_id: int, spec: StructureSpec) -> FEMSolver:
         """Meshes a body and builds its structural model.
@@ -69,6 +72,8 @@ class OneWayCoupler:
         )
         self.structures[body_id] = solver
         self.specs[body_id] = spec
+        # rigid bodies: the marker positions in the body frame never change
+        self._points[body_id] = body_loads(body, self.config.scale)[0]
         return solver
 
     def loads(self, body_id: int) -> tuple[np.ndarray, np.ndarray]:
@@ -94,10 +99,9 @@ class OneWayCoupler:
         return points, forces * thickness
 
     def _solve(self, body_id: int, forces: np.ndarray) -> FEMResult:
-        points, _ = body_loads(self.sim.bodies[body_id], self.config.scale)
         solver = self.structures[body_id]
         solver.clear_loads()
-        solver.apply_surface_forces(points, forces)
+        solver.apply_surface_forces(self._points[body_id], forces)
         return solver.solve()
 
     def transfer(self, body_id: int) -> FEMResult:
@@ -144,6 +148,13 @@ class OneWayCoupler:
             converged = monitor.update(sim.step_count, coeffs)
         bar.close()
         spin_up = sim.step_count
+        if not converged:
+            warnings.warn(
+                f"flow not steady after {spin_up - start} spin-up steps; "
+                "averaging anyway (see CouplingResult.converged)",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
         # 2) averaging window with snapshots
         acc = {i: ForceAccumulator() for i in ids}
@@ -209,7 +220,7 @@ class OneWayCoupler:
         yield_strength = self.specs[body_id].material.yield_strength
         peak_vm = float(vm_env.max())
         body = self.sim.bodies[body_id]
-        points, _ = body_loads(body, self.config.scale)
+        points = self._points[body_id]
         mesh = mean.mesh
         return BodyCouplingResult(
             body_id=body_id,
@@ -249,7 +260,7 @@ class OneWayCoupler:
             ),
         )
 
-    def _lbm_params(self) -> dict[str, float]:
+    def _lbm_params(self) -> dict[str, float | int]:
         """Collects the fluid parameters and their physical equivalents."""
         sim, scale = self.sim, self.config.scale
         return {

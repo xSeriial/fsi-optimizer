@@ -4,7 +4,8 @@ A saved result is a directory with
 
 * ``summary.json``: ``schema_version``, the run configuration, LBM
   parameters, convergence history and per-body scalar results (JSON-safe:
-  non-finite numbers are stored as ``null``);
+  non-finite numbers are stored as ``null``; a ``null`` safety factor means
+  "unbounded" if ``spec.material.yield_strength`` is set, else "undefined");
 * ``fields.npz``: the lattice fields ``rho`` (nx, ny), ``u`` and ``u_mean``
   (2, nx, ny), ``solid_mask`` (nx, ny) and, per body ``<id>``, arrays named
   ``body<id>.<name>`` (see ``BodyCouplingResult.ARRAYS``).
