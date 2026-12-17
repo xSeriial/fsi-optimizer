@@ -113,3 +113,12 @@ def test_cylinder_cannot_be_removed():
     with pytest.raises(ValueError, match="always keeps"):
         sim.remove_body(0)
     assert len(sim.markers) > 0
+
+
+def test_overlap_error_names_the_body_ids(solver):
+    solver.add_body(Cylinder(10.0), (20.0, 32.0))
+    b = solver.add_body(Cylinder(10.0), (60.0, 32.0))
+    solver.remove_body(0)
+    c = solver.add_body(Cylinder(10.0), (30.0, 32.0))
+    with pytest.raises(ValueError, match=rf"bodies {b} and {c}|bodies {c} and {b}"):
+        solver.move_body(c, (50.0, 32.0))
