@@ -41,18 +41,22 @@ case "$tool" in
       gh api "repos/{owner}/{repo}/issues/$n" --jq 'select(.pull_request == null) | .number' 2>/dev/null | grep -qx "$n" || block "GitHub issue #$n does not exist. Create it first (/start-task)."
     fi
 
-    # Push checks only look at each `git push` segment (up to ; & | or a newline),
-    # so flags of other commands in the same line (e.g. `gh api -f`) don't count.
+    # Push checks only look at each `git push` segment (up to ; & | ) a newline
+    # or a ` #` comment), so flags of other commands in the same line (e.g.
+    # `gh api -f`) don't count. Quotes are dropped so "+x" or "HEAD:main" match.
     rest=$cmd
-    while [[ $rest =~ git[[:space:]]+push([^;&|$'\n']*)(.*) ]]; do
-      push=" ${BASH_REMATCH[1]} "
+    seg_re=$'git[[:space:]]+push([^;&|)\n]*)(.*)'
+    while [[ $rest =~ $seg_re ]]; do
+      push=${BASH_REMATCH[1]}
       rest=${BASH_REMATCH[2]}
+      push=${push%%[[:space:]]#*}
+      push=" ${push//[\"\']/} "
       # Force pushes are never allowed (flags, short-flag clusters or +refspecs).
       if [[ $push =~ [[:space:]](--force[^[:space:]]*|-[a-zA-Z]*f[a-zA-Z]*|\+[^[:space:]]+)[[:space:]] ]]; then
         block "force push is not allowed."
       fi
       # Pushing to main/develop (explicit target, or bare push while on one).
-      if [[ $push =~ [[:space:]:](main|develop)[[:space:]] ]] || { [[ $branch =~ $protected ]] && ! [[ $push =~ [[:space:]]HEAD:[^[:space:]]+ ]]; }; then
+      if [[ $push =~ [[:space:]:/](main|develop)[[:space:]] ]] || { [[ $branch =~ $protected ]] && ! [[ $push =~ [[:space:]]HEAD:[^[:space:]]+ ]]; }; then
         block "do not push to main/develop. Push a feature branch and open a PR."
       fi
     done
