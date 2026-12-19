@@ -14,12 +14,16 @@ case "$tool" in
   Write|Edit|MultiEdit|NotebookEdit)
     [[ $branch =~ $protected ]] || exit 0
     f=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
-    rel=${f#"${CLAUDE_PROJECT_DIR:-$PWD}"/}
+    f=$(realpath -m -- "$f")  # resolve ".." so paths cannot escape the checks below
+    # Claude's own user-level files (plans, memory, skills) are not part of the repo.
+    [[ -n $HOME && $f == "$(realpath -m -- "$HOME")/.claude/"* ]] && exit 0
+    rel=${f#"$(realpath -m -- "${CLAUDE_PROJECT_DIR:-$PWD}")"/}
     case "$rel" in .claude/*|CLAUDE.md) exit 0 ;; esac  # allow bootstrapping config
     block "'$branch' is protected. Run /start-task to create a GitHub issue and a feat/fix branch first."
     ;;
   Bash)
     cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+    [[ $cmd == *git* ]] || exit 0  # nothing below applies to non-git commands
 
     # Branch creation must be issue-first: feat|fix/<issue#>-<slug> and the issue must exist.
     re='git[[:space:]]+(switch[[:space:]]+-[cC]|checkout[[:space:]]+-[bB]|branch)[[:space:]]+([^[:space:]-][^[:space:]]*)'
