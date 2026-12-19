@@ -17,7 +17,7 @@
 
 ## Commands
 
-- Fast tests: `poetry run pytest -m "unit or physics"`. Full: `poetry run pytest` (`benchmark` reads stored results, `ui` needs Playwright Chromium).
+- Fast tests: `poetry run pytest -m "unit or physics"` (includes `tests/unit/test_docs.py`, which fails when README/CLAUDE.md name a missing path, symbol or CLI flag). Full: `poetry run pytest` (`benchmark` reads stored results, `ui` needs Playwright Chromium).
 - Lint/format: `poetry run ruff check --fix . && poetry run ruff format .` (a hook formats each edited `.py` file).
 - Deps: `poetry add <pkg>`. Never edit `poetry.lock` or `.env*` by hand (hooks enforce this).
 
