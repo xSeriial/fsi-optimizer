@@ -16,7 +16,7 @@ Hashed sources:
 
 ## 1. Check staleness
 
-`poetry run pytest -m benchmark -W error::UserWarning -q`. Stale results then show up as errors. Running the tests without the flag only prints a warning.
+`poetry run pytest -m benchmark -W error::UserWarning -q`. Stale results then show up as fixture-setup errors; the cylinder hash is checked by both `test_cylinder_re40.py` and `test_niu2006.py`. Running the tests without the flag only prints a warning.
 
 ## 2. Regenerate (ask the user first for the long runs)
 
@@ -37,4 +37,4 @@ Run them in the background (`run_in_background`) and wait for the notification.
 ## 4. Commit
 
 Commit only the `.json` and `.png` files (`.npz` dumps are git-ignored), as a separate commit:
-`chore: regenerate benchmark results` (or `test:`), with the `Refs #N` footer.
+`chore: regenerate benchmark results`, with the `Refs #N` footer.
