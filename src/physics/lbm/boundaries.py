@@ -27,7 +27,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from src.physics.lbm_ibm import FLIP_Y, C, LBMIBMSolver, equilibrium
+from src.physics.lbm.solver import FLIP_Y, C, LBMIBMSolver, equilibrium
 
 WallType = Literal["free_slip", "no_slip", "periodic"]
 InletProfile = Literal["uniform", "parabolic"]

@@ -30,7 +30,7 @@ def test_decimals_in_tags_are_not_mistaken_for_a_file_suffix():
 
 def test_a_diverged_run_aborts_instead_of_writing_nan(monkeypatch):
     from src.physics.benchmark_cylinder import run_case
-    from src.physics.lbm_ibm import LBMIBMCylinder
+    from src.physics.lbm.solver import LBMIBMCylinder
 
     monkeypatch.setattr(LBMIBMCylinder, "drag_lift", lambda self: (float("nan"), 0.0))
     with pytest.raises(FloatingPointError, match="diverged"):

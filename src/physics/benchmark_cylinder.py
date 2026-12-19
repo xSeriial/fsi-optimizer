@@ -24,8 +24,9 @@ from pathlib import Path
 
 import numpy as np
 
-from src.physics import ibm, lbm_ibm, lbm_kernels, niu2006
-from src.physics.lbm_ibm import LBMIBMCylinder
+from src.physics import niu2006
+from src.physics.lbm import ibm, kernels, solver
+from src.physics.lbm.solver import LBMIBMCylinder
 
 RESULT_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "benchmarks" / "cylinder_re40.json"
@@ -35,14 +36,14 @@ RESULT_PATH = (
 def source_hash() -> str:
     """Hashes the solver source so stale benchmark results can be detected.
 
-    Covers the solver (``lbm_ibm.py``), the immersed-body layer (``ibm.py``) and
-    the numba kernels (``lbm_kernels.py``).
+    Covers the solver (``lbm/solver.py``), the immersed-body layer (``lbm/ibm.py``) and
+    the numba kernels (``lbm/kernels.py``).
 
     Returns:
         Hex SHA-256 digest of the three source files.
     """
     digest = hashlib.sha256()
-    for module in (lbm_ibm, ibm, lbm_kernels):
+    for module in (solver, ibm, kernels):
         digest.update(Path(module.__file__).read_bytes())
     return digest.hexdigest()
 

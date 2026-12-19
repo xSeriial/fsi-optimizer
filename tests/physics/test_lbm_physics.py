@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from src.physics.lbm_ibm import C, LBMIBMCylinder, equilibrium
+from src.physics.lbm.solver import C, LBMIBMCylinder, equilibrium
 
 
 def _periodic_box(re: float = 10.0) -> LBMIBMCylinder:

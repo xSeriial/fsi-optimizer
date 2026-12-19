@@ -4,13 +4,13 @@
 
 ## Layout (imports flow left → right only)
 
-`geometry` (parametric shapes, SDF, markers) → `physics` (`lbm_ibm`/`boundaries`/`ibm`/`lbm_kernels`, `fem/`, `coupling/`, `case/`) → `engine` (async jobs, SQLite, live files) → `ui` (NiceGUI) · `mcp_server` · `agents` (empty, planned). `visualization` reads physics results only; nothing imports `ui`. `data/` is git-ignored except `data/benchmarks/`.
+`geometry` (parametric shapes, SDF, markers) → `physics` (`lbm/` flow, `fem/` structure, `coupling/`, `case/`) → `engine` (async jobs, SQLite, live files) → `ui` (NiceGUI) · `mcp_server` · `agents` (empty, planned). `visualization` reads physics results only; nothing imports `ui`. `data/` is git-ignored except `data/benchmarks/`.
 
 ## Invariants (easy to break)
 
 - Solver arrays are lattice units, indexed `[x, y]`; populations `[q, x, y]`. `CaseSpec` is SI. Convert only in `physics/case/setup.py` and `physics/fem/units.py`.
 - `ConfigurableLBMSolver` with default boundaries must stay bitwise-identical to `LBMIBMSolver`.
-- `lbm_kernels.py` functions are numba `@njit`: plain numpy/loops only.
+- `physics/lbm/kernels.py` functions are numba `@njit`: plain numpy/loops only.
 - Benchmark JSONs store `source_sha256` of the solver sources (`source_hash()`): solver edits make `data/benchmarks/*.json` stale. Say so, and regenerate with `/run-benchmarks` when results may change.
 - Saved formats are versioned (`CouplingResult` `SCHEMA_VERSION`, `CASE_SCHEMA_VERSION`): bump on change, keep old files loading.
 - Engine workers are spawned processes: scripts that start an `Engine` need `if __name__ == "__main__":`.

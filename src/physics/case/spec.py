@@ -26,7 +26,9 @@ from pathlib import Path
 from typing import Any
 
 from src.geometry import Geometry
-from src.physics.boundaries import (
+from src.physics.fem import Material, Support, support_from_dict
+from src.physics.fem.materials import AnalysisMode
+from src.physics.lbm.boundaries import (
     INLET_PROFILES,
     OUTLET_TYPES,
     WALL_TYPES,
@@ -35,8 +37,6 @@ from src.physics.boundaries import (
     WallType,
     default_outlet,
 )
-from src.physics.fem import Material, Support, support_from_dict
-from src.physics.fem.materials import AnalysisMode
 
 CASE_SCHEMA_VERSION = 1
 
@@ -233,7 +233,7 @@ class BoundarySpec:
         bottom: ``"free_slip"``, ``"no_slip"`` or ``"periodic"``.
         outlet: ``"zero_gradient"``, ``"pressure"`` or ``None`` for automatic
             (``"pressure"`` if a wall is no-slip; see
-            ``src.physics.boundaries``).
+            ``src.physics.lbm.boundaries``).
     """
 
     top: WallType = "free_slip"

@@ -6,7 +6,7 @@ import pytest
 from src.geometry import Cylinder
 from src.physics.coupling import CouplingConfig, OneWayCoupler, StructureSpec
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 
 SPEC = StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2.0),))
 

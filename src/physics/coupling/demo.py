@@ -23,7 +23,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 
 OUT = Path(__file__).resolve().parents[3] / "data" / "coupling" / "naca2412_demo"
 

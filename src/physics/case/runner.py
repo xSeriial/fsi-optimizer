@@ -12,7 +12,6 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from src.physics.boundaries import ConfigurableLBMSolver
 from src.physics.case.setup import (
     LatticeSetup,
     coupling_config,
@@ -21,6 +20,7 @@ from src.physics.case.setup import (
 )
 from src.physics.case.spec import CaseSpec
 from src.physics.coupling import CouplingResult, OneWayCoupler, ProgressCallback
+from src.physics.lbm.boundaries import ConfigurableLBMSolver
 
 
 @dataclass

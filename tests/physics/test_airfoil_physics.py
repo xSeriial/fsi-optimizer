@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from src.geometry import NACA4
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 
 
 def _coefficients(alpha_deg: float, steps: int = 1500) -> tuple[float, float]:

@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from src.geometry import NACA4, Cylinder, Rectangle
-from src.physics import lbm_kernels
-from src.physics.ibm import ImmersedBody, check_no_overlap
-from src.physics.lbm_ibm import LBMIBMCylinder
+from src.physics.lbm import kernels
+from src.physics.lbm.ibm import ImmersedBody, check_no_overlap
+from src.physics.lbm.solver import LBMIBMCylinder
 
 
 def _body(geom, pos=(40.0, 32.0), angle=0.0, nx=96, ny=64, spacing=1.0, reg=0.01):
@@ -42,14 +42,14 @@ def test_unit_operator_gain_and_positive_weights(geom, angle):
     body = _body(geom, angle=angle)
     ix, iy, w = body.stencil
     ones = np.ones((len(body.markers), 2))
-    field = lbm_kernels.spread(ones, ix, iy, w, body.marker_volume, body.nx, body.ny)
-    gain = lbm_kernels.interpolate(field, ix, iy, w)
+    field = kernels.spread(ones, ix, iy, w, body.marker_volume, body.nx, body.ny)
+    gain = kernels.interpolate(field, ix, iy, w)
     assert gain.min() > 0.85 and gain.max() < 1.12
     assert (body.marker_volume > 0).all()
 
 
 def test_volumes_follow_non_uniform_arc_length():
-    from src.physics.ibm import build_stencil, calibrate_volumes
+    from src.physics.lbm.ibm import build_stencil, calibrate_volumes
 
     theta = np.linspace(0, 2 * np.pi, 40, endpoint=False) ** 1.0
     pts = np.stack([30 + 6 * np.cos(theta), 30 + 6 * np.sin(theta)], axis=1)
@@ -104,8 +104,8 @@ def test_regularization_evens_out_trailing_edge_gain():
         b = _body(NACA4.from_code("2412", 30.0), angle=-0.2, reg=reg)
         ix, iy, w = b.stencil
         ones = np.ones((len(b.markers), 2))
-        f = lbm_kernels.spread(ones, ix, iy, w, b.marker_volume, b.nx, b.ny)
-        g = lbm_kernels.interpolate(f, ix, iy, w)[:, 0]
+        f = kernels.spread(ones, ix, iy, w, b.marker_volume, b.nx, b.ny)
+        g = kernels.interpolate(f, ix, iy, w)[:, 0]
         return g.max() - g.min()
 
     assert gain_range(0.01) < 0.5 * gain_range(0.0)

@@ -4,7 +4,7 @@ import pytest
 from src.geometry import NACA4, Cylinder
 from src.physics.coupling import ForceAccumulator, body_loads
 from src.physics.fem import UnitScale
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 
 SCALE = UnitScale(dx=0.01, u_phys=2.0, u_lattice=0.05, rho_fluid=1000.0)
 

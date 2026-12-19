@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from src.geometry import NACA4, Cylinder, Rectangle
-from src.physics.lbm_ibm import LBMIBMCylinder, LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMCylinder, LBMIBMSolver
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ case (256x128 channel at Re = 40 by default) with its wake diagnostics.
 
 Arrays are indexed ``[x, y]`` (populations ``[q, x, y]``). The hot loops
 (moments, collision, streaming, interpolation, spreading and multi-direct
-forcing) are numba kernels in ``lbm_kernels``; this module holds the physics
+forcing) are numba kernels in ``kernels``; this module holds the physics
 set-up, boundary conditions and diagnostics.
 """
 
@@ -26,9 +26,9 @@ import numpy as np
 from tqdm import tqdm
 
 from src.geometry import Cylinder, Geometry, MarkerSet
-from src.physics import lbm_kernels
-from src.physics.ibm import ImmersedBody, check_no_overlap
-from src.physics.ibm import peskin_delta as peskin_delta  # re-export
+from src.physics.lbm import kernels
+from src.physics.lbm.ibm import ImmersedBody, check_no_overlap
+from src.physics.lbm.ibm import peskin_delta as peskin_delta  # re-export
 
 # D2Q9 lattice ---------------------------------------------------------------
 C = np.array(
@@ -280,7 +280,7 @@ class LBMIBMSolver:
     # --- macroscopic fields -------------------------------------------------
     @staticmethod
     def _moments(f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        return lbm_kernels.moments(np.ascontiguousarray(f, dtype=np.float64))
+        return kernels.moments(np.ascontiguousarray(f, dtype=np.float64))
 
     def macroscopic(self) -> tuple[np.ndarray, np.ndarray]:
         """Computes the macroscopic fields.
@@ -334,7 +334,7 @@ class LBMIBMSolver:
             return np.zeros((2, self.nx, self.ny))
         ix, iy, w, vol, slices = packed
         # Target: stationary bodies (no-slip). dt = 1, force density = rho * a.
-        force, marker_force = lbm_kernels.multi_direct_forcing(
+        force, marker_force = kernels.multi_direct_forcing(
             np.ascontiguousarray(rho, dtype=np.float64),
             np.ascontiguousarray(u_star, dtype=np.float64),
             ix,
@@ -360,7 +360,7 @@ class LBMIBMSolver:
         """
         if force is None:
             force = np.zeros((2, *f.shape[1:]))
-        return lbm_kernels.collide(
+        return kernels.collide(
             np.ascontiguousarray(f, dtype=np.float64),
             np.ascontiguousarray(force, dtype=np.float64),
             self.tau,
@@ -376,7 +376,7 @@ class LBMIBMSolver:
         Returns:
             Streamed populations, shape (9, nx, ny).
         """
-        return lbm_kernels.stream(np.ascontiguousarray(fc, dtype=np.float64))
+        return kernels.stream(np.ascontiguousarray(fc, dtype=np.float64))
 
     @staticmethod
     def apply_walls(fs: np.ndarray, fc: np.ndarray) -> None:
@@ -671,7 +671,7 @@ class LBMIBMCylinder(LBMIBMSolver):
         """
         ix, iy, w = st
         field_ = np.ascontiguousarray(field_, dtype=np.float64)
-        return lbm_kernels.interpolate(field_, ix, iy, w)
+        return kernels.interpolate(field_, ix, iy, w)
 
     def _spread(self, marker_values: np.ndarray, st) -> np.ndarray:
         """Spreads marker vectors onto the lattice (legacy test helper).
@@ -686,7 +686,7 @@ class LBMIBMCylinder(LBMIBMSolver):
             Lattice field, shape (2, nx, ny).
         """
         ix, iy, w = st
-        return lbm_kernels.spread(
+        return kernels.spread(
             np.ascontiguousarray(marker_values, dtype=np.float64),
             ix,
             iy,

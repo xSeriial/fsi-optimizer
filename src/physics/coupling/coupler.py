@@ -24,7 +24,7 @@ from src.physics.coupling.monitor import SteadyStateMonitor
 from src.physics.coupling.result import BodyCouplingResult, CouplingResult
 from src.physics.coupling.transfer import ForceAccumulator, body_loads
 from src.physics.fem import FEMResult, FEMSolver, fixed_dofs, mesh_geometry
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 
 
 class OneWayCoupler:

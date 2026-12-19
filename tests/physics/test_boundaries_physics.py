@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.physics.boundaries import ConfigurableLBMSolver, parabolic_profile
+from src.physics.lbm.boundaries import ConfigurableLBMSolver, parabolic_profile
 
 
 @pytest.mark.parametrize("profile", ["parabolic", "uniform"])

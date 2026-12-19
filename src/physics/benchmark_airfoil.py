@@ -21,8 +21,8 @@ from pathlib import Path
 import numpy as np
 
 from src.geometry import NACA4, base, naca, primitives
-from src.physics import ibm, lbm_ibm, lbm_kernels
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm import ibm, kernels, solver
+from src.physics.lbm.solver import LBMIBMSolver
 
 RESULT_DIR = Path(__file__).resolve().parents[2] / "data" / "benchmarks"
 ALPHAS = (-4.0, 0.0, 4.0, 8.0)
@@ -43,14 +43,14 @@ CASE = {
 def source_hash() -> str:
     """Hashes everything the results depend on, to detect stale results.
 
-    Covers the solver (``lbm_ibm.py``, ``ibm.py``, ``lbm_kernels.py``), the
+    Covers the solver (``lbm/solver.py``, ``lbm/ibm.py``, ``lbm/kernels.py``), the
     geometry (``base.py``, ``primitives.py``, ``naca.py``) and this runner.
 
     Returns:
         Hex SHA-256 digest of the source files.
     """
     digest = hashlib.sha256()
-    for module in (lbm_ibm, ibm, lbm_kernels, base, primitives, naca):
+    for module in (solver, ibm, kernels, base, primitives, naca):
         digest.update(Path(module.__file__).read_bytes())
     digest.update(Path(__file__).read_bytes())
     return digest.hexdigest()

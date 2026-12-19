@@ -9,7 +9,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMSolver
 from src.visualization import LiveMonitor
 
 SCALE = UnitScale(dx=1e-3, u_phys=1.0, u_lattice=0.05, rho_fluid=1000.0)

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from src.physics import lbm_kernels
-from src.physics.lbm_ibm import LBMIBMCylinder
+from src.physics.lbm import kernels
+from src.physics.lbm.solver import LBMIBMCylinder
 from tests.unit import numpy_reference as ref
 
 ATOL = 1e-12
@@ -27,13 +27,13 @@ def state(sim):
 
 def test_moments_match_reference(state):
     f, _ = state
-    for got, want in zip(lbm_kernels.moments(f), ref.moments(f), strict=True):
+    for got, want in zip(kernels.moments(f), ref.moments(f), strict=True):
         assert np.allclose(got, want, atol=ATOL)
 
 
 def test_collide_matches_reference(sim, state):
     f, force = state
-    got = lbm_kernels.collide(f, force, sim.tau)
+    got = kernels.collide(f, force, sim.tau)
     assert np.allclose(got, ref.collide(f, force, sim.tau), atol=ATOL)
 
 
@@ -41,13 +41,13 @@ def test_collide_without_force_matches_reference(sim, state):
     f, _ = state
     zero = np.zeros((2, sim.nx, sim.ny))
     assert np.allclose(
-        lbm_kernels.collide(f, zero, sim.tau), ref.collide(f, zero, sim.tau), atol=ATOL
+        kernels.collide(f, zero, sim.tau), ref.collide(f, zero, sim.tau), atol=ATOL
     )
 
 
 def test_stream_matches_reference_and_is_a_permutation(state):
     f, _ = state
-    got = lbm_kernels.stream(f)
+    got = kernels.stream(f)
     assert np.array_equal(got, ref.stream(f))
     assert got.sum() == pytest.approx(f.sum())
 
@@ -56,7 +56,7 @@ def test_interpolate_matches_reference(sim, state):
     _, force = state
     ix, iy, w = sim._stencil()
     assert np.allclose(
-        lbm_kernels.interpolate(force, ix, iy, w),
+        kernels.interpolate(force, ix, iy, w),
         ref.interpolate(force, ix, iy, w),
         atol=ATOL,
     )
@@ -68,7 +68,7 @@ def test_spread_matches_reference(sim):
     ix, iy, w = sim._stencil()
     args = (ix, iy, w, sim.marker_volume, sim.nx, sim.ny)
     assert np.allclose(
-        lbm_kernels.spread(values, *args), ref.spread(values, *args), atol=ATOL
+        kernels.spread(values, *args), ref.spread(values, *args), atol=ATOL
     )
 
 
@@ -79,7 +79,7 @@ def test_multi_direct_forcing_matches_reference(sim, state, iterations):
     u_star = mom / rho
     ix, iy, w = sim._stencil()
     args = (ix, iy, w, sim.marker_volume, iterations)
-    got_force, got_mf = lbm_kernels.multi_direct_forcing(rho, u_star, *args)
+    got_force, got_mf = kernels.multi_direct_forcing(rho, u_star, *args)
     want_force, want_mf = ref.multi_direct_forcing(rho, u_star, *args)
     assert np.allclose(got_force, want_force, atol=ATOL)
     assert np.allclose(got_mf, want_mf, atol=ATOL)
@@ -99,7 +99,7 @@ def test_full_solver_tracks_numpy_reference_over_many_steps(sim, monkeypatch):
         "spread",
         "multi_direct_forcing",
     ):
-        monkeypatch.setattr(lbm_kernels, name, getattr(ref, name))
+        monkeypatch.setattr(kernels, name, getattr(ref, name))
     slow.run(100)
 
     assert np.allclose(fast.f, slow.f, atol=1e-10)

@@ -1,4 +1,4 @@
-"""Plain-NumPy reference versions of the numba kernels in ``lbm_kernels``.
+"""Plain-NumPy reference versions of the numba kernels in ``src.physics.lbm.kernels``.
 
 These are the original (pre-numba) implementations, kept as the ground truth
 that the compiled kernels are tested against. Signatures match the kernels.

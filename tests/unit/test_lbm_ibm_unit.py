@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from src.physics.lbm_ibm import FLIP_Y, C, LBMIBMCylinder, equilibrium, peskin_delta
+from src.physics.lbm.solver import FLIP_Y, C, LBMIBMCylinder, equilibrium, peskin_delta
 
 
 @pytest.fixture
@@ -20,7 +20,7 @@ def test_default_lattice_and_reynolds():
 
 def test_lattice_isotropy():
     # Weights sum to 1; first moment 0; second moment is cs^2 * identity.
-    from src.physics.lbm_ibm import CS2, W
+    from src.physics.lbm.solver import CS2, W
 
     assert W.sum() == pytest.approx(1.0)
     assert np.allclose((W[:, None] * C).sum(axis=0), 0)

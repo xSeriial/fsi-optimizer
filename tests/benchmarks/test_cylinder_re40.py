@@ -35,7 +35,7 @@ def result() -> dict:
     data = json.loads(RESULT_PATH.read_text())
     if data["source_sha256"] != source_hash():
         warnings.warn(
-            "lbm_ibm.py changed since the benchmark was generated; "
+            "the solver sources changed since the benchmark was generated; "
             "rerun `python -m src.physics.benchmark_cylinder`.",
             stacklevel=1,
         )

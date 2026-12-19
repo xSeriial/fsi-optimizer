@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from src.physics.boundaries import ConfigurableLBMSolver
 from src.physics.case import CaseSpec, build_case, run_case
 from src.physics.case.__main__ import main
 from src.physics.coupling import CouplingResult
+from src.physics.lbm.boundaries import ConfigurableLBMSolver
 
 RUN = {
     "max_steps": 200,
@@ -127,7 +127,7 @@ def test_default_case_matches_hand_built_base_solver():
     import numpy as np
 
     from src.geometry import Cylinder
-    from src.physics.lbm_ibm import LBMIBMSolver
+    from src.physics.lbm.solver import LBMIBMSolver
 
     data = _data(top="free_slip", bottom="free_slip")
     data["inflow"]["profile"] = "uniform"
