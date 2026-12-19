@@ -16,7 +16,9 @@ case "$tool" in
     f=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
     f=$(realpath -m -- "$f")  # resolve ".." so paths cannot escape the checks below
     # Claude's own user-level files (plans, memory, skills) are not part of the repo.
-    [[ -n $HOME && $f == "$(realpath -m -- "$HOME")/.claude/"* ]] && exit 0
+    # Resolve ~/.claude itself so a symlinked config dir (dotfiles) still matches.
+    # realpath -m is GNU coreutils (Linux); stock macOS realpath lacks -m.
+    [[ -n $HOME && $f == "$(realpath -m -- "$HOME/.claude")/"* ]] && exit 0
     rel=${f#"$(realpath -m -- "${CLAUDE_PROJECT_DIR:-$PWD}")"/}
     case "$rel" in .claude/*|CLAUDE.md) exit 0 ;; esac  # allow bootstrapping config
     block "'$branch' is protected. Run /start-task to create a GitHub issue and a feat/fix branch first."
