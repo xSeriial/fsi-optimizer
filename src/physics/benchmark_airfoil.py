@@ -22,7 +22,7 @@ import numpy as np
 
 from src.geometry import NACA4, base, naca, primitives
 from src.physics.lbm import ibm, kernels, solver
-from src.physics.lbm.solver import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 RESULT_DIR = Path(__file__).resolve().parents[2] / "data" / "benchmarks"
 ALPHAS = (-4.0, 0.0, 4.0, 8.0)
@@ -76,7 +76,7 @@ def run_case(
     chunk: int = 100,
     window: int = 1000,
     rtol: float = 2e-3,
-) -> tuple[LBMIBMSolver, int, dict]:
+) -> tuple[LBMSolver, int, dict]:
     """Runs one angle of attack until the force coefficients are steady.
 
     Convergence means that, between the last two ``window`` steps, the mean Cd
@@ -105,7 +105,7 @@ def run_case(
     if chunk <= 0 or max_steps < chunk or window < chunk:
         raise ValueError("chunk must be positive and max_steps, window >= chunk")
     c = CASE
-    sim = LBMIBMSolver(
+    sim = LBMSolver(
         nx=c["nx"], ny=c["ny"], re=c["re"], u_inf=c["u_inf"], l_ref=c["chord"]
     )
     body = sim.add_body(
@@ -149,7 +149,7 @@ def run_case(
     return sim, body, result
 
 
-def save_field_image(sim: LBMIBMSolver, alpha: float, result: dict, path: Path) -> None:
+def save_field_image(sim: LBMSolver, alpha: float, result: dict, path: Path) -> None:
     """Saves a velocity-magnitude image with streamlines and the airfoil.
 
     Args:

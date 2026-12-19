@@ -86,5 +86,5 @@ Benchmarks only read stored results; regenerate with
 
 ## Architecture
 
-`CaseSpec` → `derive()` (lattice) → `ConfigurableLBMSolver` + `OneWayCoupler` → FEM solve
+`CaseSpec` → `derive()` (lattice) → `LBMSolver` + `OneWayCoupler` → FEM solve
 → `CouplingResult` → `Engine` (jobs, live updates) → `ui` / `visualization` / (MCP, agents).

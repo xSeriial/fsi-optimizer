@@ -9,7 +9,7 @@
 ## Invariants (easy to break)
 
 - Solver arrays are lattice units, indexed `[x, y]`; populations `[q, x, y]`. `CaseSpec` is SI. Convert only in `physics/case/setup.py` and `physics/fem/units.py`.
-- `ConfigurableLBMSolver` with default boundaries must stay bitwise-identical to `LBMIBMSolver`.
+- `LBMSolver` defaults (free-slip walls, uniform inlet, zero-gradient outlet) are what the stored benchmarks ran with: changing them changes every benchmark.
 - `physics/lbm/kernels.py` functions are numba `@njit`: plain numpy/loops only.
 - Benchmark JSONs store `source_sha256` of the solver sources (`source_hash()`): solver edits make `data/benchmarks/*.json` stale. Say so, and regenerate with `/run-benchmarks` when results may change.
 - Saved formats are versioned (`CouplingResult` `SCHEMA_VERSION`, `CASE_SCHEMA_VERSION`): bump on change, keep old files loading.

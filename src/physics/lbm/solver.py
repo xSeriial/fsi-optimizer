@@ -1,21 +1,21 @@
-"""2D D2Q9 lattice Boltzmann solver with Lagrangian immersed-boundary bodies.
+"""2D D2Q9 lattice Boltzmann channel solver with immersed-boundary bodies.
 
-``LBMIBMSolver`` runs a channel flow with any number of parametric bodies
-(``src.geometry``) placed in the fluid; ``LBMIBMCylinder`` is the single-cylinder
-case (256x128 channel at Re = 40 by default) with its wake diagnostics.
+``LBMSolver`` runs a channel flow with any number of parametric bodies
+(``src.geometry``) placed in the fluid.
 
 * Fluid: D2Q9 BGK lattice Boltzmann with Guo forcing (lattice units, dx=dt=1).
 * Bodies: Lagrangian marker points enforcing no-slip through the
   multi-direct-forcing immersed boundary method (Uhlmann 2005 / Luo et al.),
   using Peskin's 4-point regularised delta function for interpolation and
-  force spreading.
-* Boundaries: constant-velocity (equilibrium) inlet, zero-gradient outlet,
+  force spreading (``ibm``).
+* Boundaries: selectable walls, inlet profile and outlet (``boundaries``); the
+  defaults are a uniform equilibrium inlet, a zero-gradient outlet and
   free-slip (specular) top and bottom walls.
 
 Arrays are indexed ``[x, y]`` (populations ``[q, x, y]``). The hot loops
 (moments, collision, streaming, interpolation, spreading and multi-direct
-forcing) are numba kernels in ``kernels``; this module holds the physics
-set-up, boundary conditions and diagnostics.
+forcing) are numba kernels in ``kernels``; this module holds the set-up,
+time stepping and force diagnostics.
 """
 
 from __future__ import annotations
@@ -26,34 +26,10 @@ import numpy as np
 from tqdm import tqdm
 
 from src.geometry import Cylinder, Geometry, MarkerSet
-from src.physics.lbm import kernels
+from src.physics.lbm import boundaries, kernels
+from src.physics.lbm.boundaries import InletProfile, OutletType, WallType
 from src.physics.lbm.ibm import ImmersedBody, check_no_overlap
-from src.physics.lbm.ibm import peskin_delta as peskin_delta  # re-export
-
-# D2Q9 lattice ---------------------------------------------------------------
-C = np.array(
-    [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]],
-    dtype=np.int64,
-)
-W = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)
-CS2 = 1.0 / 3.0
-# index of the population with the y-component of c flipped (specular wall)
-FLIP_Y = np.array([0, 1, 4, 3, 2, 8, 7, 6, 5])
-
-
-def equilibrium(rho: np.ndarray, u: np.ndarray) -> np.ndarray:
-    """Computes the second-order D2Q9 equilibrium distribution.
-
-    Args:
-        rho: Density field, shape (nx, ny).
-        u: Velocity field, shape (2, nx, ny).
-
-    Returns:
-        Equilibrium populations, shape (9, nx, ny).
-    """
-    cu = np.einsum("qd,dxy->qxy", C, u) / CS2
-    usq = (u[0] ** 2 + u[1] ** 2) / (2 * CS2)
-    return W[:, None, None] * rho[None] * (1 + cu + 0.5 * cu**2 - usq[None])
+from src.physics.lbm.lattice import CS2, equilibrium
 
 
 def _bilinear(field: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -78,7 +54,7 @@ def _bilinear(field: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     )
 
 
-class LBMIBMSolver:
+class LBMSolver:
     """Channel flow past one or more immersed bodies, LBM + immersed boundary.
 
     All quantities are in lattice units. ``re`` fixes the viscosity through
@@ -86,6 +62,10 @@ class LBMIBMSolver:
     identified by an integer id.
 
     Attributes:
+        top: Boundary type of the top wall (``y = ny - 1``).
+        bottom: Boundary type of the bottom wall (``y = 0``).
+        inlet_profile: ``"uniform"`` or ``"parabolic"`` inlet velocity.
+        outlet: ``"zero_gradient"`` or ``"pressure"``.
         nx: Lattice nodes in x.
         ny: Lattice nodes in y.
         re: Reynolds number based on ``l_ref`` and ``u_inf``.
@@ -113,28 +93,40 @@ class LBMIBMSolver:
         ibm_iterations: int = 3,
         marker_spacing: float = 1.0,
         regularization: float = 0.01,
+        *,
+        top: WallType = "free_slip",
+        bottom: WallType = "free_slip",
+        inlet_profile: InletProfile = "uniform",
+        outlet: OutletType | None = None,
     ) -> None:
-        """Derives viscosity and tau and initialises a uniform flow.
+        """Derives viscosity and tau and initialises the flow at the inlet profile.
 
         Args:
             nx: Lattice nodes in x.
             ny: Lattice nodes in y.
             re: Reynolds number based on ``l_ref`` and ``u_inf``.
-            u_inf: Free-stream velocity.
+            u_inf: Free-stream velocity (the mean for a parabolic inlet).
             l_ref: Reference length that fixes the viscosity.
             ibm_iterations: Multi-direct-forcing iterations per step.
             marker_spacing: Target marker arc-length spacing.
             regularization: Tikhonov weight of the marker volume calibration.
+            top: Top wall type.
+            bottom: Bottom wall type.
+            inlet_profile: Inlet velocity profile.
+            outlet: Outlet type; ``None`` uses ``boundaries.default_outlet``.
 
         Raises:
             ValueError: If ``l_ref``, ``re`` or ``marker_spacing`` is not
-                positive, ``u_inf`` is outside (0, 0.3) (low-Mach limit), or the
-                relaxation time is not above 0.5.
+                positive, ``u_inf`` is outside (0, 0.3) (low-Mach limit), the
+                relaxation time is not above 0.5, or the boundary combination
+                is invalid (see ``boundaries.resolve``).
         """
         if l_ref <= 0 or re <= 0 or marker_spacing <= 0:
             raise ValueError("l_ref, re and marker_spacing must be positive")
         if not 0 < u_inf < 0.3:
             raise ValueError("u_inf must be in (0, 0.3) to stay in the low-Mach limit")
+        self.outlet = boundaries.resolve(top, bottom, inlet_profile, outlet, u_inf)
+        self.top, self.bottom, self.inlet_profile = top, bottom, inlet_profile
         self.nx, self.ny, self.re, self.u_inf = nx, ny, re, u_inf
         self.l_ref = l_ref
         self.ibm_iterations = ibm_iterations
@@ -265,11 +257,32 @@ class LBMIBMSolver:
             mask |= body.solid_mask()
         return mask
 
+    def inlet_velocity(self) -> np.ndarray:
+        """Computes the inlet x velocity at each node row.
+
+        Returns:
+            Velocity profile, shape (ny,).
+        """
+        return boundaries.inlet_velocity(self.ny, self.u_inf, self.inlet_profile)
+
+    def boundary_types(self) -> dict[str, str]:
+        """Describes the boundary conditions.
+
+        Returns:
+            ``{"top", "bottom", "inlet_profile", "outlet"}`` types.
+        """
+        return {
+            "top": self.top,
+            "bottom": self.bottom,
+            "inlet_profile": self.inlet_profile,
+            "outlet": self.outlet,
+        }
+
     def reset(self) -> None:
-        """Resets the fluid to the uniform free stream and clears forces."""
+        """Resets the fluid to the inlet profile everywhere and clears forces."""
         rho = np.ones((self.nx, self.ny))
         u = np.zeros((2, self.nx, self.ny))
-        u[0] = self.u_inf
+        u[0] = self.inlet_velocity()[None, :]
         self.f = equilibrium(rho, u)
         self.post_collision = self.f
         self._force_grid = np.zeros((2, self.nx, self.ny))
@@ -378,30 +391,22 @@ class LBMIBMSolver:
         """
         return kernels.stream(np.ascontiguousarray(fc, dtype=np.float64))
 
-    @staticmethod
-    def apply_walls(fs: np.ndarray, fc: np.ndarray) -> None:
-        """Imposes free-slip (specular) top and bottom walls in place.
+    def apply_walls(self, fs: np.ndarray, fc: np.ndarray) -> None:
+        """Imposes the top and bottom wall conditions in place.
 
         Args:
             fs: Streamed populations, modified in place.
             fc: Post-collision populations that were streamed.
         """
-        for q in range(9):
-            if C[q, 1] == 1:
-                fs[q][:, 0] = np.roll(fc[FLIP_Y[q]][:, 0], C[q, 0])
-            elif C[q, 1] == -1:
-                fs[q][:, -1] = np.roll(fc[FLIP_Y[q]][:, -1], C[q, 0])
+        boundaries.apply_walls(fs, fc, self.top, self.bottom)
 
     def apply_inlet_outlet(self, fs: np.ndarray) -> None:
-        """Imposes the equilibrium inlet and zero-gradient outlet in place.
+        """Imposes the inlet profile and the outlet in place.
 
         Args:
             fs: Streamed populations, modified in place.
         """
-        u_in = np.zeros((2, 1, self.ny))
-        u_in[0] = self.u_inf
-        fs[:, 0:1, :] = equilibrium(np.ones((1, self.ny)), u_in)
-        fs[:, -1, :] = fs[:, -2, :]
+        boundaries.apply_inlet_outlet(fs, self.inlet_velocity(), self.outlet)
 
     def step(self) -> None:
         """Advances one time step: IBM forcing, collision, streaming and BCs."""
@@ -476,7 +481,7 @@ class LBMIBMSolver:
         return float(np.sqrt((u**2).sum(axis=0)).max() / np.sqrt(CS2))
 
 
-class LBMIBMCylinder(LBMIBMSolver):
+class LBMIBMCylinder(LBMSolver):
     """Flow past a circular cylinder, LBM + immersed boundary.
 
     A single-body ``LBMIBMSolver`` whose ring of markers and calibration are

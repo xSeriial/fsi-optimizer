@@ -1,15 +1,15 @@
-"""Unit tests: multi-body LBMIBMSolver."""
+"""Unit tests: multi-body LBMSolver."""
 
 import numpy as np
 import pytest
 
 from src.geometry import NACA4, Cylinder, Rectangle
-from src.physics.lbm.solver import LBMIBMCylinder, LBMIBMSolver
+from src.physics.lbm.solver import LBMIBMCylinder, LBMSolver
 
 
 @pytest.fixture
-def solver() -> LBMIBMSolver:
-    return LBMIBMSolver(nx=96, ny=64, re=40.0, u_inf=0.05, l_ref=10.0)
+def solver() -> LBMSolver:
+    return LBMSolver(nx=96, ny=64, re=40.0, u_inf=0.05, l_ref=10.0)
 
 
 def test_body_lifecycle(solver):
@@ -62,7 +62,7 @@ def test_two_bodies_run_stably_with_separate_forces(solver):
 
 
 def test_airfoil_at_incidence_generates_lift():
-    s = LBMIBMSolver(nx=128, ny=64, re=40.0, u_inf=0.05, l_ref=24.0)
+    s = LBMSolver(nx=128, ny=64, re=40.0, u_inf=0.05, l_ref=24.0)
     up = s.add_body(NACA4.from_code("0012", 24.0), (40.0, 32.0), -np.deg2rad(8))
     s.run(400)
     assert s.force_coefficients(up)[1] > 0  # nose-up -> positive lift
@@ -79,7 +79,7 @@ def test_reset_restores_free_stream(solver):
 
 def test_cylinder_wrapper_uses_the_solver_and_matches_coefficients():
     sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    assert isinstance(sim, LBMIBMSolver)
+    assert isinstance(sim, LBMSolver)
     sim.run(50)
     cd, _ = sim.force_coefficients(0)
     assert cd == pytest.approx(sim.drag_coefficient())
@@ -181,4 +181,4 @@ def test_add_body_with_precomputed_markers_and_regularization(solver):
 )
 def test_solver_validates_inputs(kwargs):
     with pytest.raises(ValueError):
-        LBMIBMSolver(nx=64, ny=48, **kwargs)
+        LBMSolver(nx=64, ny=48, **kwargs)
