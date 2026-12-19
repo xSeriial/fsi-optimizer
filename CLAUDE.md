@@ -1,42 +1,32 @@
-# Project Rules (Python / Poetry)
+# fsi-optimizer — Claude rules
 
-## Description
+2D CFD (LBM/IBM) → FEM fluid–structure tool with agentic optimization. Python 3.15, Poetry. See README.md for usage.
 
-A CFD-FEM Fluid-Solid-Interaction tool with agentic optimization loops.
+## Layout (imports flow left → right only)
 
-## Folder Structure
+`geometry` (parametric shapes, SDF, markers) → `physics` (`lbm_ibm`/`boundaries`/`ibm`/`lbm_kernels`, `fem/`, `coupling/`, `case/`) → `engine` (async jobs, SQLite, live files) → `ui` (NiceGUI) · `mcp_server` · `agents` (empty, planned). `visualization` reads physics results only; nothing imports `ui`. `data/` is git-ignored except `data/benchmarks/`.
 
-```
-fsi-optimizer/
-├── CLAUDE.md # Context and architectural rules
-├── pyproject.toml # Dependencies
-├── README.md # Basic Project information and status
-├── data # Local object store & state (git-ignored, except tracked data/benchmarks results)
-├── src
-│   ├── agents # Orchestration and evals of optimization agents
-│   ├── engine # System-design layer (Async and persistance)
-│   ├── geometry # Parametric CAD / Signed- Distance-Field generator
-│   ├── mcp_server # MCP interface
-│   ├── physics # Physics engines (LBM, FEM, coupler)
-│   ├── ui # NiceGUI web app (case editor, live runs, results)
-│   └── visualization # Plots, reports and live monitoring (matplotlib)
-└── tests # Unit and Physics validation tests (pytest)
-```
+## Invariants (easy to break)
+
+- Solver arrays are lattice units, indexed `[x, y]`; populations `[q, x, y]`. `CaseSpec` is SI. Convert only in `physics/case/setup.py` and `physics/fem/units.py`.
+- `ConfigurableLBMSolver` with default boundaries must stay bitwise-identical to `LBMIBMSolver`.
+- `lbm_kernels.py` functions are numba `@njit`: plain numpy/loops only.
+- Benchmark JSONs store `source_sha256` of the solver sources (`source_hash()`): solver edits make `data/benchmarks/*.json` stale. Say so, and regenerate with `/run-benchmarks` when results may change.
+- Saved formats are versioned (`CouplingResult` `SCHEMA_VERSION`, `CASE_SCHEMA_VERSION`): bump on change, keep old files loading.
+- Engine workers are spawned processes: scripts that start an `Engine` need `if __name__ == "__main__":`.
 
 ## Commands
 
-- Install/Deps: `poetry add <pkg>` (never edit `poetry.lock` manually)
-- Test: `poetry run pytest`
-- Lint & Format: `poetry run ruff check --fix . && poetry run ruff format .`
+- Fast tests: `poetry run pytest -m "unit or physics"`. Full: `poetry run pytest` (`benchmark` reads stored results, `ui` needs Playwright Chromium).
+- Lint/format: `poetry run ruff check --fix . && poetry run ruff format .` (a hook formats each edited `.py` file).
+- Deps: `poetry add <pkg>`. Never edit `poetry.lock` or `.env*` by hand (hooks enforce this).
 
-## Code Style
+## Style
 
-- **Always use Google style docstrings** (`Args:`, `Returns:`, `Raises:`, `Attributes:`) for every module, class and public function/method, in all current and future tasks. Ruff enforces this (`D` rules, `convention = "google"`; tests are exempt).
+Google-style docstrings (`Args:`, `Returns:`, `Raises:`, `Attributes:`) on every module, class and public function; ruff `D` rules enforce it (tests exempt).
 
-## Git & Feature Workflow
+## Workflow
 
-- **Never commit directly to `main` or `develop`.** Before editing anything, run `/start-task` to create a GitHub issue, then a branch `feat/<issue#>-<slug>` or `fix/<issue#>-<slug>`. Never create a branch without an issue (a hook enforces this).
-- Never hand-edit `.env*` or `poetry.lock` (hooks enforce this). Python files are auto-formatted with ruff after each edit.
+- `/start-task` (issue → `feat|fix/<issue#>-<slug>` branch; never commit to `main`/`develop`) → `/atomic-commit` per logical unit → `/finish-feature` (review + PR).
+- PR titles are Conventional Commits (`feat: …`, `fix: …`, `docs: …`, `refactor: …`): PRs are squash-merged with the title as the commit message.
 - Keep sessions small and focused on one task.
-- When a logical unit of work passes tests, invoke `/atomic-commit`.
-- When a feature is complete, invoke `/finish-feature` to run a subagent review and open a PR.
