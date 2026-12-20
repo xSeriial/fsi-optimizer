@@ -2,7 +2,7 @@
 
 The editor builds its inputs from these tables, so adding a geometry or a
 support type means adding a row here (and to ``GEOMETRY_LENGTHS`` /
-``SUPPORT_LENGTHS`` in ``src.physics.case.spec``, which a test cross-checks).
+``SUPPORT_LENGTHS`` in ``src.physics.case.body``, which a test cross-checks).
 All lengths are in m, as in a ``CaseSpec``.
 """
 

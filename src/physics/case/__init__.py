@@ -1,5 +1,6 @@
 """JSON case definition: physical spec, lattice derivation and runner."""
 
+from src.physics.case.body import BodySpec, BodyStructureSpec
 from src.physics.case.runner import CaseBuild, build_case, run_case, save_case_files
 from src.physics.case.setup import (
     BodyPlacement,
@@ -12,8 +13,6 @@ from src.physics.case.setup import (
 from src.physics.case.spec import (
     CASE_SCHEMA_VERSION,
     FLUID_PRESETS,
-    BodySpec,
-    BodyStructureSpec,
     BoundarySpec,
     CaseSpec,
     DomainSpec,
