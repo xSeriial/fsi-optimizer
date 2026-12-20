@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from src.geometry.base import Geometry
+from src.geometry.base import Geometry, MarkerSet
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,37 @@ class Cylinder(Geometry):
         t = 2 * np.pi * np.arange(n) / n
         r = self.diameter / 2
         return np.stack([r * np.cos(t), r * np.sin(t)], axis=1)
+
+    def markers(self, spacing: float = 1.0) -> MarkerSet:
+        """Places IBM markers exactly on the circle, evenly spaced in angle.
+
+        Unlike the generic resampling of a polygonal outline, every marker lies
+        on the true circle and has the exact arc length ``pi D / n``.
+
+        Args:
+            spacing: Target arc-length spacing in lattice cells.
+
+        Returns:
+            Markers in the body frame with radial normals and uniform ``ds``.
+
+        Raises:
+            ValueError: If ``spacing`` is not positive or fewer than 3 markers
+                would result.
+        """
+        if spacing <= 0:
+            raise ValueError("spacing must be positive")
+        n = int(round(np.pi * self.diameter / spacing))
+        if n < 3:
+            raise ValueError(f"body too small for spacing {spacing}: {n} markers")
+        theta = 2 * np.pi * np.arange(n) / n
+        ring = np.stack([np.cos(theta), np.sin(theta)], axis=1)
+        return MarkerSet(
+            points=0.5 * self.diameter * ring,
+            normals=ring,
+            ds=np.full(n, np.pi * self.diameter / n),
+            reference_length=self.diameter,
+            centroid=np.zeros(2),
+        )
 
     def sdf(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Evaluates the exact signed distance.

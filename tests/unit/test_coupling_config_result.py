@@ -12,7 +12,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampBox, ClampCircle, Material, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 SCALE = UnitScale(dx=1e-3, u_phys=1.0, u_lattice=0.05, rho_fluid=1000.0)
 
@@ -66,7 +66,7 @@ def test_config_round_trip_and_validation():
 
 @pytest.fixture(scope="module")
 def short_run():
-    sim = LBMIBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
+    sim = LBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
     body = sim.add_body(Cylinder(10.0), (25.0, 20.0))
     cfg = CouplingConfig(
         SCALE,
@@ -115,7 +115,7 @@ def test_save_load_round_trip(short_run, tmp_path):
 
 
 def test_attach_and_run_errors():
-    sim = LBMIBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
+    sim = LBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
     body = sim.add_body(Cylinder(10.0), (25.0, 20.0))
     coupler = OneWayCoupler(sim, CouplingConfig(SCALE))
     with pytest.raises(ValueError, match="attach"):

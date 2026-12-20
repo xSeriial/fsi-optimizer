@@ -1,7 +1,7 @@
 """One-way coupling of the LBM-IBM fluid solver to the FEM structure.
 
 ``OneWayCoupler`` attaches a structural model to bodies of an
-``LBMIBMSolver``, runs the fluid to a steady state, averages the marker loads
+``LBMSolver``, runs the fluid to a steady state, averages the marker loads
 over a window (keeping snapshots for the peak stress) and solves the structure.
 The structure never feeds back into the fluid.
 
@@ -24,7 +24,7 @@ from src.physics.coupling.monitor import SteadyStateMonitor
 from src.physics.coupling.result import BodyCouplingResult, CouplingResult
 from src.physics.coupling.transfer import ForceAccumulator, body_loads
 from src.physics.fem import FEMResult, FEMSolver, fixed_dofs, mesh_geometry
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 
 class OneWayCoupler:
@@ -37,7 +37,7 @@ class OneWayCoupler:
         specs: Structural specs by body id.
     """
 
-    def __init__(self, sim: LBMIBMSolver, config: CouplingConfig) -> None:
+    def __init__(self, sim: LBMSolver, config: CouplingConfig) -> None:
         """Binds the coupler to a fluid solver.
 
         Args:
@@ -54,7 +54,7 @@ class OneWayCoupler:
         """Meshes a body and builds its structural model.
 
         Args:
-            body_id: Id returned by ``LBMIBMSolver.add_body``.
+            body_id: Id returned by ``LBMSolver.add_body``.
             spec: Material, supports and mesh settings.
 
         Returns:

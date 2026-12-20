@@ -93,7 +93,7 @@ class CouplingConfig:
     """Run settings of the one-way coupling.
 
     The fluid runs in chunks until the force coefficients of all coupled bodies
-    are steady (the criterion of ``benchmark_airfoil.run_case``) or
+    are steady (the criterion of ``benchmarks.airfoil.run_case``) or
     ``max_steps`` is reached. It then continues for ``average_steps`` steps,
     sampling the marker loads every ``sample_every`` steps; every
     ``snapshot_every`` steps a sample is also kept as a snapshot for the peak

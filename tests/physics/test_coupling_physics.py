@@ -6,13 +6,13 @@ import pytest
 from src.geometry import Cylinder
 from src.physics.coupling import CouplingConfig, OneWayCoupler, StructureSpec
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 SPEC = StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2.0),))
 
 
 def _run(u_phys=1.0, snapshot_every=10):
-    sim = LBMIBMSolver(nx=100, ny=51, re=20.0, u_inf=0.05, l_ref=12.0)
+    sim = LBMSolver(nx=100, ny=51, re=20.0, u_inf=0.05, l_ref=12.0)
     body = sim.add_body(Cylinder(12.0), (30.0, 25.0))
     scale = UnitScale(dx=1e-3, u_phys=u_phys, u_lattice=0.05, rho_fluid=1000.0)
     cfg = CouplingConfig(

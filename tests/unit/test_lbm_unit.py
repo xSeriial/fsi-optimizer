@@ -3,25 +3,52 @@
 import numpy as np
 import pytest
 
-from src.physics.lbm_ibm import FLIP_Y, C, LBMIBMCylinder, equilibrium, peskin_delta
+from src.geometry import Cylinder
+from src.physics.lbm import kernels
+from src.physics.lbm.ibm import peskin_delta
+from src.physics.lbm.lattice import CS2, FLIP_Y, C, W, equilibrium
+from src.physics.lbm.solver import LBMSolver
+
+
+def _cylinder(nx=64, ny=48, diameter=8.0, center=(24.0, 24.0), **kwargs):
+    """A solver with one cylinder and the plain volume calibration."""
+    sim = LBMSolver(nx, ny, l_ref=diameter, regularization=0.0, **kwargs)
+    sim.add_body(Cylinder(diameter), center)
+    return sim
+
+
+def _interpolate(body, field):
+    ix, iy, w = body.stencil
+    return kernels.interpolate(np.ascontiguousarray(field, dtype=float), ix, iy, w)
+
+
+def _spread(sim, body, values):
+    ix, iy, w = body.stencil
+    return kernels.spread(
+        np.ascontiguousarray(values, dtype=float),
+        ix,
+        iy,
+        w,
+        body.marker_volume,
+        sim.nx,
+        sim.ny,
+    )
 
 
 @pytest.fixture
-def sim() -> LBMIBMCylinder:
-    return LBMIBMCylinder(nx=64, ny=48, diameter=8.0, center=(24.0, 24.0))
+def sim() -> LBMSolver:
+    return _cylinder()
 
 
 def test_default_lattice_and_reynolds():
-    s = LBMIBMCylinder()
+    s = LBMSolver()
     assert (s.nx, s.ny) == (256, 128)
-    assert s.u_inf * s.diameter / s.nu == pytest.approx(40.0)
+    assert s.u_inf * s.l_ref / s.nu == pytest.approx(40.0)
     assert s.tau == pytest.approx(0.5 + 3 * s.nu)
 
 
 def test_lattice_isotropy():
     # Weights sum to 1; first moment 0; second moment is cs^2 * identity.
-    from src.physics.lbm_ibm import CS2, W
-
     assert W.sum() == pytest.approx(1.0)
     assert np.allclose((W[:, None] * C).sum(axis=0), 0)
     assert np.allclose(np.einsum("q,qa,qb->ab", W, C, C), CS2 * np.eye(2))
@@ -74,30 +101,32 @@ def test_peskin_delta_partition_of_unity_and_first_moment():
 
 
 def test_interpolation_is_exact_for_linear_fields(sim):
+    body = sim.bodies[0]
     x, y = np.meshgrid(np.arange(sim.nx), np.arange(sim.ny), indexing="ij")
     field = np.stack([1.0 + 0.3 * x - 0.2 * y, -2.0 + 0.1 * x + 0.5 * y])
-    got = sim._interpolate(field, sim._stencil())
-    mx, my = sim.markers.T
+    got = _interpolate(body, field)
+    mx, my = body.markers.T
     assert np.allclose(got[:, 0], 1.0 + 0.3 * mx - 0.2 * my)
     assert np.allclose(got[:, 1], -2.0 + 0.1 * mx + 0.5 * my)
 
 
 def test_spreading_conserves_total_force(sim):
+    body = sim.bodies[0]
     rng = np.random.default_rng(2)
-    marker_values = rng.standard_normal((len(sim.markers), 2))
-    grid = sim._spread(marker_values, sim._stencil())
+    values = rng.standard_normal((len(body.markers), 2))
+    grid = _spread(sim, body, values)
     assert np.allclose(
-        grid.sum(axis=(1, 2)), (marker_values * sim.marker_volume[:, None]).sum(axis=0)
+        grid.sum(axis=(1, 2)), (values * body.marker_volume[:, None]).sum(axis=0)
     )
 
 
 def test_interpolation_and_spreading_are_adjoint(sim):
+    body = sim.bodies[0]
     rng = np.random.default_rng(3)
-    st = sim._stencil()
     u = rng.standard_normal((2, sim.nx, sim.ny))
-    F = rng.standard_normal((len(sim.markers), 2))
-    lhs = (sim._interpolate(u, st) * F * sim.marker_volume[:, None]).sum()
-    rhs = (u * sim._spread(F, st)).sum()
+    F = rng.standard_normal((len(body.markers), 2))
+    lhs = (_interpolate(body, u) * F * body.marker_volume[:, None]).sum()
+    rhs = (u * _spread(sim, body, F)).sum()
     assert lhs == pytest.approx(rhs)
 
 
@@ -130,94 +159,20 @@ def test_inlet_imposes_freestream_velocity(sim):
 @pytest.mark.parametrize("spacing", [1.0, 0.75, 0.5])
 def test_marker_weights_give_near_unit_operator_gain(spacing):
     """interp(spread(c)) ~ c within 3% and all weights positive, any spacing."""
-    s = LBMIBMCylinder(marker_spacing=spacing)
-    st = s._stencil()
-    ones = np.ones((len(s.markers), 2))
-    gain = s._interpolate(s._spread(ones, st), st)
+    s = _cylinder(256, 128, 20.0, (64.0, 64.0), marker_spacing=spacing)
+    body = s.bodies[0]
+    ones = np.ones((len(body.markers), 2))
+    gain = _interpolate(body, _spread(s, body, ones))
     assert np.allclose(gain, 1.0, atol=0.03)
-    assert (s.marker_volume > 0).all()
+    assert (body.marker_volume > 0).all()
 
 
 def test_dense_markers_do_not_make_the_solver_diverge():
     """Regression: an exact A v = 1 solve gave weights of +-800 at spacing 0.5."""
-    s = LBMIBMCylinder(
-        nx=96, ny=64, diameter=10.0, center=(28.0, 32.0), marker_spacing=0.5
-    )
+    s = _cylinder(96, 64, 10.0, (28.0, 32.0), marker_spacing=0.5)
     s.run(150)
     assert np.isfinite(s.f).all()
     assert s.max_mach() < 0.3
-
-
-def test_recirculation_length_interpolates_the_zero_crossing(sim):
-    """A linear u_x profile crossing zero at a known sub-cell position."""
-    rear = sim.center[0] + sim.diameter / 2
-    x_zero = rear + 3.37
-    ux = 0.01 * (np.arange(sim.nx) - x_zero)[:, None] * np.ones((1, sim.ny))
-    u = np.zeros((2, sim.nx, sim.ny))
-    u[0] = ux
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-    assert sim.recirculation_length() == pytest.approx(3.37 / sim.diameter, abs=1e-6)
-
-
-def test_recirculation_length_is_nan_without_a_crossing(sim):
-    u = np.zeros((2, sim.nx, sim.ny))
-    u[0] = -0.01
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-    assert np.isnan(sim.recirculation_length())
-
-
-def test_closed_streamline_length_recovers_a_known_bubble_tip(sim):
-    """psi_rel = eps (eta^2 - delta(x) eta), bubble height delta -> 0 at the tip.
-
-    The depth falls off like (x_tip - x)^(3/2), as for a real recirculation zone.
-    """
-    rear = sim.center[0] + sim.diameter / 2
-    x_tip = rear + 10.4
-    x = np.arange(sim.nx)[:, None] * np.ones((1, sim.ny))
-    eta = np.abs(np.arange(sim.ny) - sim.center[1])[None, :] * np.ones((sim.nx, 1))
-    delta = 3.0 * np.sign(x_tip - x) * np.abs(x_tip - x) ** 0.75  # < 0 past the tip
-    u = np.zeros((2, sim.nx, sim.ny))
-    u[0] = 1e-4 * (2 * eta - delta)  # u_x = d psi_rel / d eta
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-    length = sim.closed_streamline_length()
-    assert length * sim.diameter == pytest.approx(10.4, abs=0.5)
-
-
-def test_closed_streamline_length_agrees_with_the_axis_stagnation_point(sim):
-    """For the same synthetic bubble the axis u_x also changes sign at the tip."""
-    rear = sim.center[0] + sim.diameter / 2
-    x_tip = rear + 10.4
-    x = np.arange(sim.nx)[:, None] * np.ones((1, sim.ny))
-    eta = np.abs(np.arange(sim.ny) - sim.center[1])[None, :] * np.ones((sim.nx, 1))
-    delta = 3.0 * np.sign(x_tip - x) * np.abs(x_tip - x) ** 0.75  # < 0 past the tip
-    u = np.zeros((2, sim.nx, sim.ny))
-    u[0] = 1e-4 * (2 * eta - delta)
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-    assert sim.closed_streamline_length() == pytest.approx(
-        sim.recirculation_length(), abs=0.5 / sim.diameter
-    )
-
-
-def test_closed_streamline_length_is_nan_without_a_bubble(sim):
-    u = np.zeros((2, sim.nx, sim.ny))
-    u[0] = 0.01
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-    assert np.isnan(sim.closed_streamline_length())
-
-
-def test_separation_angle_ignores_the_symmetry_zero_at_the_rear_point(sim):
-    """Attached flow has u_theta = 0 at theta = 0 by symmetry; that is no separation.
-
-    Regression: this used to be reported as a separation angle of about 0 degrees.
-    """
-    _tangential_flow(sim, lambda phi: -0.01 * np.sin(phi))
-    assert np.isnan(sim.separation_angle())
-
-
-def test_separation_angle_is_nan_not_an_error_when_reversed_at_135_degrees(sim):
-    """Regression: a reversed flow at the reference angle raised an IndexError."""
-    _tangential_flow(sim, lambda phi: np.full_like(phi, 0.01))
-    assert np.isnan(sim.separation_angle())
 
 
 @pytest.mark.parametrize(
@@ -237,14 +192,13 @@ def test_separation_angle_is_nan_not_an_error_when_reversed_at_135_degrees(sim):
     ],
 )
 def test_invalid_configurations_are_rejected(kwargs):
-    base = {"nx": 64, "ny": 48, "diameter": 8.0, "center": (24.0, 24.0)}
     with pytest.raises(ValueError):
-        LBMIBMCylinder(**{**base, **kwargs})
+        _cylinder(**kwargs)
 
 
 def test_cylinder_just_inside_the_margin_is_accepted():
     # smallest marker x is 6 - 4 = 2 -> stencil starts at node 1 (on the lattice)
-    LBMIBMCylinder(nx=64, ny=48, diameter=8.0, center=(6.0, 24.0))
+    _cylinder(center=(6.0, 24.0))
 
 
 def test_kernel_wrappers_return_float64_for_integer_input(sim):
@@ -256,25 +210,3 @@ def test_kernel_wrappers_return_float64_for_integer_input(sim):
     assert sim.collide(f).dtype == np.float64
     rho, mom = sim._moments(np.ones((9, sim.nx, sim.ny), dtype=np.int64))
     assert rho.dtype == np.float64 and np.allclose(rho, 9.0)
-
-
-def _tangential_flow(sim, u_theta):
-    """Sets a purely tangential flow ``u_theta(phi) e_theta`` about the cylinder."""
-    x, y = np.meshgrid(np.arange(sim.nx), np.arange(sim.ny), indexing="ij")
-    phi = np.arctan2(y - sim.center[1], x - sim.center[0])
-    ut = u_theta(phi)
-    u = np.stack([-np.sin(phi) * ut, np.cos(phi) * ut])
-    sim.f = equilibrium(np.ones((sim.nx, sim.ny)), u)
-
-
-@pytest.mark.parametrize("theta0", [40.0, 53.8, 70.0])
-def test_separation_angle_recovers_a_known_zero_of_the_tangential_velocity(sim, theta0):
-    """u_theta < 0 (attached) for phi > theta0 and > 0 (reversed) for phi < theta0."""
-    theta0_rad = np.radians(theta0)
-    _tangential_flow(sim, lambda phi: -0.01 * (phi - theta0_rad))
-    assert sim.separation_angle() == pytest.approx(theta0, abs=0.5)
-
-
-def test_separation_angle_is_nan_for_fully_attached_flow(sim):
-    _tangential_flow(sim, lambda phi: np.full_like(phi, -0.01))
-    assert np.isnan(sim.separation_angle())

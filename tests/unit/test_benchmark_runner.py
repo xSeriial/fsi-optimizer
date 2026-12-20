@@ -2,8 +2,9 @@
 
 import pytest
 
-from src.physics import niu2006
-from src.physics.benchmark_cylinder import RESULT_PATH, result_path
+from src.physics.benchmarks import niu2006
+from src.physics.benchmarks.cylinder import RESULT_PATH, result_path, run_case
+from src.physics.lbm.solver import LBMSolver
 
 
 def test_default_case_maps_to_the_stored_result_path():
@@ -29,21 +30,18 @@ def test_decimals_in_tags_are_not_mistaken_for_a_file_suffix():
 
 
 def test_a_diverged_run_aborts_instead_of_writing_nan(monkeypatch):
-    from src.physics.benchmark_cylinder import run_case
-    from src.physics.lbm_ibm import LBMIBMCylinder
-
-    monkeypatch.setattr(LBMIBMCylinder, "drag_lift", lambda self: (float("nan"), 0.0))
+    nan_force = (float("nan"), 0.0, 0.0)
+    monkeypatch.setattr(LBMSolver, "forces", lambda self, body_id: nan_force)
     with pytest.raises(FloatingPointError, match="diverged"):
         run_case(nx=64, ny=48, cx=24.0, diameter=8.0, max_steps=300)
 
 
 def test_cylinder_sits_on_the_channel_centreline():
-    from src.physics.benchmark_cylinder import run_case
-
-    sim, result = run_case(
+    sim, body, result = run_case(
         nx=64, ny=48, cx=24.0, diameter=8.0, max_steps=200, chunk=50, window=100
     )
-    assert sim.center == (24.0, 23.5)  # walls on rows 0 and 47 -> (ny - 1) / 2
+    # walls on rows 0 and 47 -> (ny - 1) / 2
+    assert tuple(sim.bodies[body].markers.mean(axis=0)) == pytest.approx((24.0, 23.5))
     assert result["params"]["center_y"] == 23.5
 
 
@@ -54,14 +52,14 @@ def test_niu_setup_matches_the_paper():
     assert s["nx"] / s["diameter"] == 40  # domain is 40 D long
 
 
-def test_our_values_use_the_papers_recirculation_normalisation():
+def test_computed_values_use_the_papers_recirculation_normalisation():
     result = {
         "cd": 1.6,
         "recirculation_length_over_d": 2.3,
         "separation_angle_deg": 52.0,
     }
-    ours = niu2006.our_values(result)
-    assert ours == {"cd": 1.6, "lw": 4.6, "theta_s": 52.0}  # Lw = 2 L / D
+    computed = niu2006.computed_values(result)
+    assert computed == {"cd": 1.6, "lw": 4.6, "theta_s": 52.0}  # Lw = 2 L / D
 
 
 def test_comparison_table_lists_all_three_rows_and_errors():

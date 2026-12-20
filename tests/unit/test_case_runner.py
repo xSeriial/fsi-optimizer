@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from src.physics.boundaries import ConfigurableLBMSolver
 from src.physics.case import CaseSpec, build_case, run_case
 from src.physics.case.__main__ import main
 from src.physics.coupling import CouplingResult
+from src.physics.lbm.solver import LBMSolver
 
 RUN = {
     "max_steps": 200,
@@ -50,8 +50,8 @@ def _data(**boundaries):
 def test_build_case_sets_up_solver_and_coupler():
     build = build_case(CaseSpec.from_dict(_data()))
     sim = build.sim
-    assert isinstance(sim, ConfigurableLBMSolver)
-    assert sim.boundaries() == {
+    assert isinstance(sim, LBMSolver)
+    assert sim.boundary_types() == {
         "top": "no_slip",
         "bottom": "no_slip",
         "inlet_profile": "parabolic",
@@ -123,18 +123,17 @@ def test_cli_run_with_report(tmp_path):
     assert (out / "summary.json").exists() and (out / "overview.png").exists()
 
 
-def test_default_case_matches_hand_built_base_solver():
+def test_default_case_matches_hand_built_solver():
     import numpy as np
 
     from src.geometry import Cylinder
-    from src.physics.lbm_ibm import LBMIBMSolver
 
     data = _data(top="free_slip", bottom="free_slip")
     data["inflow"]["profile"] = "uniform"
     data["bodies"] = data["bodies"][:1]
     build = build_case(CaseSpec.from_dict(data))
-    assert build.sim.default_boundaries
-    base = LBMIBMSolver(nx=80, ny=40, re=build.sim.re, u_inf=0.05, l_ref=10.0)
+    base = LBMSolver(nx=80, ny=40, re=build.sim.re, u_inf=0.05, l_ref=10.0)
+    assert build.sim.boundary_types() == base.boundary_types()
     base.add_body(Cylinder(10.0), (24.5, 19.5))
     build.sim.run(30)
     base.run(30)

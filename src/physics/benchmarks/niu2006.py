@@ -29,11 +29,11 @@ REFERENCE: dict[int, dict[str, dict[str, float]]] = {
 }
 
 
-def our_values(result: dict) -> dict[str, float]:
+def computed_values(result: dict) -> dict[str, float]:
     """Converts a stored benchmark result to the paper's quantities.
 
     Args:
-        result: A result dictionary from ``benchmark_cylinder.run_case``.
+        result: A result dictionary from ``cylinder.run_case``.
 
     Returns:
         ``cd``, ``lw`` (= 2 L / D, as in the paper's Table 2) and ``theta_s``.
@@ -50,13 +50,13 @@ def format_table(re: int, result: dict) -> str:
 
     Args:
         re: Reynolds number (20 or 40).
-        result: A result dictionary from ``benchmark_cylinder.run_case``.
+        result: A result dictionary from ``cylinder.run_case``.
 
     Returns:
         A plain-text table with errors relative to the FDM reference.
     """
     ref = REFERENCE[re]
-    ours = our_values(result)
+    ours = computed_values(result)
     lines = [
         f"Re = {re}: Niu et al. (2006) Table 2 vs this solver",
         f"{'':14s}{'Cd':>9s}{'err %':>8s}{'Lw=2L/D':>10s}{'err %':>8s}"

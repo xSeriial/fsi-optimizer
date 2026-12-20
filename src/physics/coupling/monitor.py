@@ -1,6 +1,6 @@
 """Steady-state detection from force-coefficient histories.
 
-Uses the criterion of ``benchmark_airfoil.run_case`` for every monitored body:
+Uses the criterion of ``benchmarks.airfoil.run_case`` for every monitored body:
 between the last two windows the mean Cd changed by less than ``rtol * Cd`` and
 the mean Cl by less than ``rtol * Cd``, and inside the last window the standard
 deviations are below ``1e-3 Cd`` (Cd) and ``2e-3 Cd`` (Cl).

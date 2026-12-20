@@ -9,7 +9,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 from src.visualization import LiveMonitor
 
 SCALE = UnitScale(dx=1e-3, u_phys=1.0, u_lattice=0.05, rho_fluid=1000.0)
@@ -25,7 +25,7 @@ CFG = CouplingConfig(
 
 
 def _coupler():
-    sim = LBMIBMSolver(nx=60, ny=31, re=20.0, u_inf=0.05, l_ref=8.0)
+    sim = LBMSolver(nx=60, ny=31, re=20.0, u_inf=0.05, l_ref=8.0)
     body = sim.add_body(Cylinder(8.0), (20.0, 15.0))
     coupler = OneWayCoupler(sim, CFG)
     coupler.attach(body, StructureSpec(get_material("abs"), (ClampCircle(radius=2.0),)))

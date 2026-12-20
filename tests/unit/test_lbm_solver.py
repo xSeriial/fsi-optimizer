@@ -1,15 +1,15 @@
-"""Unit tests: multi-body LBMIBMSolver."""
+"""Unit tests: multi-body LBMSolver."""
 
 import numpy as np
 import pytest
 
 from src.geometry import NACA4, Cylinder, Rectangle
-from src.physics.lbm_ibm import LBMIBMCylinder, LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 
 @pytest.fixture
-def solver() -> LBMIBMSolver:
-    return LBMIBMSolver(nx=96, ny=64, re=40.0, u_inf=0.05, l_ref=10.0)
+def solver() -> LBMSolver:
+    return LBMSolver(nx=96, ny=64, re=40.0, u_inf=0.05, l_ref=10.0)
 
 
 def test_body_lifecycle(solver):
@@ -62,7 +62,7 @@ def test_two_bodies_run_stably_with_separate_forces(solver):
 
 
 def test_airfoil_at_incidence_generates_lift():
-    s = LBMIBMSolver(nx=128, ny=64, re=40.0, u_inf=0.05, l_ref=24.0)
+    s = LBMSolver(nx=128, ny=64, re=40.0, u_inf=0.05, l_ref=24.0)
     up = s.add_body(NACA4.from_code("0012", 24.0), (40.0, 32.0), -np.deg2rad(8))
     s.run(400)
     assert s.force_coefficients(up)[1] > 0  # nose-up -> positive lift
@@ -77,42 +77,25 @@ def test_reset_restores_free_stream(solver):
     assert np.allclose(solver.macroscopic()[1][0], 0.05)
 
 
-def test_cylinder_wrapper_uses_the_solver_and_matches_coefficients():
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    assert isinstance(sim, LBMIBMSolver)
-    sim.run(50)
-    cd, _ = sim.force_coefficients(0)
-    assert cd == pytest.approx(sim.drag_coefficient())
+def test_moved_cylinder_equals_a_freshly_added_one(solver):
+    a = solver.add_body(Cylinder(10.0), (30.0, 32.0))
+    solver.move_body(a, (40.0, 30.0))
+    fresh = LBMSolver(nx=96, ny=64, re=40.0, u_inf=0.05, l_ref=10.0)
+    b = fresh.add_body(Cylinder(10.0), (40.0, 30.0))
+    assert np.array_equal(solver.bodies[a].markers, fresh.bodies[b].markers)
+    assert np.array_equal(solver.bodies[a].marker_volume, fresh.bodies[b].marker_volume)
+    solver.run(20)
+    assert np.isfinite(solver.f).all()
 
 
-def test_cylinder_move_keeps_exact_ring_and_updates_center():
-    kw = dict(nx=96, ny=48, diameter=8.0)
-    sim = LBMIBMCylinder(**kw, center=(32.0, 24.0))
-    sim.move_body(0, (40.0, 20.0))
-    fresh = LBMIBMCylinder(**kw, center=(40.0, 20.0))
-    assert sim.center == (40.0, 20.0)
-    assert np.array_equal(sim.markers, fresh.markers)
-    assert np.array_equal(sim.marker_volume, fresh.marker_volume)
-    sim.run(20)
-    assert np.isfinite(sim.f).all()
-
-
-def test_cylinder_move_out_of_bounds_leaves_it_in_place():
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    before = sim.markers.copy()
+def test_move_out_of_bounds_leaves_the_body_in_place(solver):
+    a = solver.add_body(Cylinder(10.0), (30.0, 32.0))
+    before = solver.bodies[a].markers.copy()
     with pytest.raises(ValueError, match="inside the lattice"):
-        sim.move_body(0, (2.0, 24.0))
-    assert sim.center == (32.0, 24.0)
-    assert np.array_equal(sim.markers, before)
+        solver.move_body(a, (2.0, 32.0))
+    assert np.array_equal(solver.bodies[a].markers, before)
     with pytest.raises(KeyError):
-        sim.move_body(5, (40.0, 24.0))
-
-
-def test_cylinder_cannot_be_removed():
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    with pytest.raises(ValueError, match="always keeps"):
-        sim.remove_body(0)
-    assert len(sim.markers) > 0
+        solver.move_body(5, (40.0, 32.0))
 
 
 def test_overlap_error_names_the_body_ids(solver):
@@ -122,13 +105,6 @@ def test_overlap_error_names_the_body_ids(solver):
     c = solver.add_body(Cylinder(10.0), (30.0, 32.0))
     with pytest.raises(ValueError, match=rf"bodies {b} and {c} are closer"):
         solver.move_body(c, (50.0, 32.0))
-
-
-def test_cylinder_wrapper_rejects_extra_bodies():
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    with pytest.raises(ValueError, match="exactly one cylinder"):
-        sim.add_body(Cylinder(8.0), (70.0, 24.0))
-    assert set(sim.bodies) == {0}
 
 
 def test_changing_the_body_set_clears_the_stored_force(solver):
@@ -146,14 +122,6 @@ def test_changing_the_body_set_clears_the_stored_force(solver):
     assert solver._force_grid.any()
     solver.remove_body(a)
     assert not solver._force_grid.any()
-
-
-def test_cylinder_move_clears_the_stored_force():
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
-    sim.run(10)
-    assert sim._force_grid.any()
-    sim.move_body(0, (40.0, 24.0))
-    assert not sim._force_grid.any()
 
 
 def test_add_body_with_precomputed_markers_and_regularization(solver):
@@ -181,4 +149,4 @@ def test_add_body_with_precomputed_markers_and_regularization(solver):
 )
 def test_solver_validates_inputs(kwargs):
     with pytest.raises(ValueError):
-        LBMIBMSolver(nx=64, ny=48, **kwargs)
+        LBMSolver(nx=64, ny=48, **kwargs)

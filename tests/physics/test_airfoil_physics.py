@@ -15,12 +15,12 @@ import numpy as np
 import pytest
 
 from src.geometry import NACA4
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 
 def _coefficients(alpha_deg: float, steps: int = 1500) -> tuple[float, float]:
     ny = 64
-    sim = LBMIBMSolver(nx=160, ny=ny, re=60.0, u_inf=0.05, l_ref=16.0)
+    sim = LBMSolver(nx=160, ny=ny, re=60.0, u_inf=0.05, l_ref=16.0)
     body = sim.add_body(
         NACA4.from_code("0012", 16.0), (50.0, (ny - 1) / 2), -np.deg2rad(alpha_deg)
     )

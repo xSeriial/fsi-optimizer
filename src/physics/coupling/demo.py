@@ -23,7 +23,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 OUT = Path(__file__).resolve().parents[3] / "data" / "coupling" / "naca2412_demo"
 
@@ -39,7 +39,7 @@ def run_demo(out: Path = OUT, max_steps: int = 20000) -> CouplingResult:
         The coupled result.
     """
     chord, u_lat = 40.0, 0.05
-    sim = LBMIBMSolver(nx=240, ny=121, re=100.0, u_inf=u_lat, l_ref=chord)
+    sim = LBMSolver(nx=240, ny=121, re=100.0, u_inf=u_lat, l_ref=chord)
     body = sim.add_body(NACA4.from_code("2412", chord), (80.0, 60.0), -np.deg2rad(5))
     scale = UnitScale(dx=0.1 / chord, u_phys=20.0, u_lattice=u_lat, rho_fluid=1.225)
     coupler = OneWayCoupler(sim, CouplingConfig(scale, max_steps=max_steps))

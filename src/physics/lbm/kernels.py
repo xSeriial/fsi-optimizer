@@ -1,6 +1,6 @@
 """Numba-compiled kernels for the D2Q9 LBM-IBM solver.
 
-These replace the temporaries-heavy NumPy expressions in ``lbm_ibm`` with fused
+These replace the temporaries-heavy NumPy expressions in ``solver`` with fused
 loops. They implement exactly the same maths; the NumPy reference versions live
 in the test-suite to guard against drift. Arrays are ``float64`` and indexed
 ``[q, x, y]`` (populations) or ``[d, x, y]`` (vector fields).

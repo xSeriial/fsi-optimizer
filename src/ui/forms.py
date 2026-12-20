@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.physics.boundaries import INLET_PROFILES, OUTLET_TYPES, WALL_TYPES
 from src.physics.case import FLUID_PRESETS
 from src.physics.fem import list_materials
+from src.physics.lbm.boundaries import INLET_PROFILES, OUTLET_TYPES, WALL_TYPES
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "physics" / "case" / "examples"
 

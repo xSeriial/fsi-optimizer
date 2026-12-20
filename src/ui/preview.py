@@ -17,9 +17,9 @@ from matplotlib.axes import Axes
 from matplotlib.patches import Polygon
 
 from src.geometry import Geometry
-from src.physics.boundaries import default_outlet, parabolic_profile
 from src.physics.case import LatticeSetup
 from src.physics.fem import support_from_dict
+from src.physics.lbm.boundaries import default_outlet, parabolic_profile
 from src.ui import forms
 from src.visualization import style
 

@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from src.physics.boundaries import ConfigurableLBMSolver, parabolic_profile
+from src.physics.lbm.boundaries import parabolic_profile
+from src.physics.lbm.solver import LBMSolver
 
 
 @pytest.mark.parametrize("profile", ["parabolic", "uniform"])
@@ -12,7 +13,7 @@ def test_channel_flow_develops_poiseuille_profile(profile):
     is conserved along the channel.
     """
     ny, u0 = 21, 0.05
-    s = ConfigurableLBMSolver(
+    s = LBMSolver(
         nx=80,
         ny=ny,
         re=10.0,
@@ -37,7 +38,7 @@ def test_periodic_channel_keeps_free_stream_with_body():
     """Periodic walls see no wall friction: far from a body the stream is free."""
     from src.geometry import Cylinder
 
-    s = ConfigurableLBMSolver(
+    s = LBMSolver(
         nx=120,
         ny=60,
         re=20.0,

@@ -3,12 +3,21 @@
 import numpy as np
 import pytest
 
-from src.physics.lbm_ibm import C, LBMIBMCylinder, equilibrium
+from src.geometry import Cylinder
+from src.physics.lbm import kernels
+from src.physics.lbm.lattice import C, equilibrium
+from src.physics.lbm.solver import LBMSolver
 
 
-def _periodic_box(re: float = 10.0) -> LBMIBMCylinder:
-    # Cylinder is unused here; only collide()/stream() on a periodic box.
-    return LBMIBMCylinder(nx=64, ny=16, diameter=4.0, re=re, center=(32.0, 8.0))
+def _periodic_box(re: float = 10.0) -> LBMSolver:
+    # No body: only collide()/stream() on a periodic box.
+    return LBMSolver(64, 16, re, l_ref=4.0)
+
+
+def _cylinder(center: tuple[float, float]) -> LBMSolver:
+    sim = LBMSolver(96, 48, l_ref=8.0, regularization=0.0)
+    sim.add_body(Cylinder(8.0), center)
+    return sim
 
 
 def test_shear_wave_decays_at_the_viscous_rate():
@@ -78,14 +87,14 @@ def test_uniform_flow_is_preserved_by_free_slip_walls():
 
 def test_ibm_enforces_no_slip_and_opposes_the_flow():
     """Uniform flow past the marker ring: markers end at rest, body is dragged."""
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    sim = _cylinder((32.0, 24.0))
     sim.run(400)
     rho, u = sim.macroscopic()
-    st = sim._stencil()
+    ix, iy, w = sim.bodies[0].stencil
     # With 3 multi-direct iterations the residual slip is ~0.2% of u_inf in steady
     # state (measured 0.0022 at D=10); 1% leaves headroom but catches a regression.
-    assert np.abs(sim._interpolate(u, st)).max() < 0.01 * sim.u_inf
-    fx, fy = sim.drag_lift()
+    assert np.abs(kernels.interpolate(u, ix, iy, w)).max() < 0.01 * sim.u_inf
+    fx, fy, _ = sim.forces(0)
     assert fx > 0  # drag acts downstream on the body
     assert abs(fy) < 0.05 * fx  # no net lift on a symmetric steady wake
     assert sim.max_mach() < 0.3
@@ -104,7 +113,7 @@ def test_momentum_balance_is_exact_every_step():
     walls conserve x-momentum, so they add no term. This verifies that the force
     the IBM applies is precisely the momentum it injects into the fluid.
     """
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(32.0, 24.0))
+    sim = _cylinder((32.0, 24.0))
     x1, x2 = 6, sim.nx - 7
     interior = slice(x1 + 1, x2 + 1)
     for _ in range(60):
@@ -129,7 +138,7 @@ def test_ibm_drag_matches_far_field_momentum_flux():
     the populations alone, independent of how the IBM force is computed, so this
     is an independent check of the drag. Averaged over a window to remove noise.
     """
-    sim = LBMIBMCylinder(nx=96, ny=48, diameter=8.0, center=(28.0, 24.0))
+    sim = _cylinder((28.0, 24.0))
     sim.run(1500)
     x1, x2 = 6, sim.nx - 7
     flux, ibm = [], []
@@ -139,5 +148,5 @@ def test_ibm_drag_matches_far_field_momentum_flux():
             _x_momentum_flux(sim.post_collision, x1)
             - _x_momentum_flux(sim.post_collision, x2)
         )
-        ibm.append(sim.drag_lift()[0])
+        ibm.append(sim.forces(0)[0])
     assert np.mean(ibm) == pytest.approx(np.mean(flux), rel=0.03)

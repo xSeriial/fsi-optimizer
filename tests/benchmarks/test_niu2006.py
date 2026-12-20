@@ -4,8 +4,8 @@ The 800x800 simulations take tens of minutes, so they are *not* run here. These
 tests read ``data/benchmarks/cylinder_re{20,40}_nx800_ny800_x320.json`` and skip
 when a result is missing. Generate or refresh them with::
 
-    poetry run python -m src.physics.benchmark_cylinder --preset niu2006 --re 40
-    poetry run python -m src.physics.benchmark_cylinder --preset niu2006 --re 20
+    poetry run python -m src.physics.benchmarks.cylinder --preset niu2006 --re 40
+    poetry run python -m src.physics.benchmarks.cylinder --preset niu2006 --re 20
 
 The acceptance bands below were fixed *before* the first result existed and are
 relative to the finite-difference reference of Dennis & Chang (1970) that the
@@ -18,8 +18,8 @@ import warnings
 
 import pytest
 
-from src.physics import niu2006
-from src.physics.benchmark_cylinder import result_path, source_hash
+from src.physics.benchmarks import niu2006
+from src.physics.benchmarks.cylinder import result_path, source_hash
 
 CD_REL_TOL = 0.10  # |Cd - Cd_fdm| / Cd_fdm
 LW_REL_TOL = 0.10  # |2L/D - Lw_fdm| / Lw_fdm
@@ -40,7 +40,7 @@ def case(request) -> tuple[int, dict]:
     if not path.exists():
         pytest.skip(
             f"No stored benchmark at {path}. Run: poetry run python -m "
-            f"src.physics.benchmark_cylinder --preset niu2006 --re {re}"
+            f"src.physics.benchmarks.cylinder --preset niu2006 --re {re}"
         )
     data = json.loads(path.read_text())
     if data["source_sha256"] != source_hash():
@@ -73,7 +73,7 @@ def test_reached_steady_state(case):
 def test_drag_coefficient_vs_fdm_reference(case):
     re, data = case
     fdm = niu2006.REFERENCE[re]["fdm"]["cd"]
-    assert niu2006.our_values(data)["cd"] == pytest.approx(fdm, rel=CD_REL_TOL)
+    assert niu2006.computed_values(data)["cd"] == pytest.approx(fdm, rel=CD_REL_TOL)
 
 
 # Deviations from the pre-registered bands seen on the first full run. The bands
@@ -97,7 +97,7 @@ def test_recirculation_length_vs_fdm_reference(case, request):
     re, data = case
     _mark_known_deviation(request, "lw", re)
     fdm = niu2006.REFERENCE[re]["fdm"]["lw"]
-    assert niu2006.our_values(data)["lw"] == pytest.approx(fdm, rel=LW_REL_TOL)
+    assert niu2006.computed_values(data)["lw"] == pytest.approx(fdm, rel=LW_REL_TOL)
 
 
 def test_wake_length_conventions_agree(case):
@@ -119,7 +119,9 @@ def test_separation_angle_vs_fdm_reference(case, request):
     re, data = case
     _mark_known_deviation(request, "theta_s", re)
     fdm = niu2006.REFERENCE[re]["fdm"]["theta_s"]
-    assert niu2006.our_values(data)["theta_s"] == pytest.approx(fdm, abs=THETA_TOL_DEG)
+    assert niu2006.computed_values(data)["theta_s"] == pytest.approx(
+        fdm, abs=THETA_TOL_DEG
+    )
 
 
 def test_print_comparison_with_the_paper(case, capsys):

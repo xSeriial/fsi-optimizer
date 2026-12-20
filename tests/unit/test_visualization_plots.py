@@ -12,7 +12,7 @@ from src.physics.coupling import (
     StructureSpec,
 )
 from src.physics.fem import ClampCircle, UnitScale, get_material
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 from src.visualization import (
     QUANTITIES,
     animate_snapshots,
@@ -32,7 +32,7 @@ SCALE = UnitScale(dx=1e-3, u_phys=1.0, u_lattice=0.05, rho_fluid=1000.0)
 
 @pytest.fixture(scope="module")
 def result():
-    sim = LBMIBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
+    sim = LBMSolver(nx=80, ny=41, re=20.0, u_inf=0.05, l_ref=10.0)
     body = sim.add_body(Cylinder(10.0), (25.0, 20.0))
     cfg = CouplingConfig(
         SCALE,

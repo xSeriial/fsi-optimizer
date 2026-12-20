@@ -44,6 +44,19 @@ def test_markers_arclength_and_normals(g):
     assert m.ds.mean() == pytest.approx(1.0, rel=0.05)
 
 
+@pytest.mark.parametrize("spacing", [1.0, 0.7])
+def test_cylinder_markers_lie_exactly_on_the_circle(spacing):
+    d = 20.0
+    m = Cylinder(d).markers(spacing)
+    n = int(round(np.pi * d / spacing))
+    assert len(m.points) == n
+    np.testing.assert_allclose(np.hypot(*m.points.T), d / 2, rtol=1e-14)
+    np.testing.assert_allclose(m.normals, m.points / (d / 2), atol=1e-14)
+    assert np.all(m.ds == np.pi * d / n)
+    with pytest.raises(ValueError):
+        Cylinder(0.5).markers(1.0)
+
+
 def test_analytic_areas():
     assert Cylinder(20).area() == pytest.approx(np.pi * 100, rel=1e-4)
     assert Ellipse(12, 6).area() == pytest.approx(np.pi * 72, rel=1e-4)

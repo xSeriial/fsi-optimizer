@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from src.physics.fem import UnitScale, to_body_frame
-from src.physics.ibm import ImmersedBody
+from src.physics.lbm.ibm import ImmersedBody
 
 
 def body_loads(body: ImmersedBody, scale: UnitScale) -> tuple[np.ndarray, np.ndarray]:

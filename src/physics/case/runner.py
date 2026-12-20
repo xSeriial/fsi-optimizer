@@ -1,6 +1,6 @@
 """Building and running a case.
 
-``build_case`` derives the lattice set-up, creates a ``ConfigurableLBMSolver``
+``build_case`` derives the lattice set-up, creates an ``LBMSolver``
 with the case's boundary conditions, places the bodies and attaches their
 structural models to a ``OneWayCoupler``. ``run_case`` runs it and optionally
 saves the result together with ``case.json`` and ``lattice.json``.
@@ -12,7 +12,6 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from src.physics.boundaries import ConfigurableLBMSolver
 from src.physics.case.setup import (
     LatticeSetup,
     coupling_config,
@@ -21,6 +20,7 @@ from src.physics.case.setup import (
 )
 from src.physics.case.spec import CaseSpec
 from src.physics.coupling import CouplingResult, OneWayCoupler, ProgressCallback
+from src.physics.lbm.solver import LBMSolver
 
 
 @dataclass
@@ -37,7 +37,7 @@ class CaseBuild:
 
     case: CaseSpec
     setup: LatticeSetup
-    sim: ConfigurableLBMSolver
+    sim: LBMSolver
     coupler: OneWayCoupler
     body_ids: dict[str, int]
 
@@ -58,7 +58,7 @@ def build_case(case: CaseSpec) -> CaseBuild:
         ValueError: If the case is invalid.
     """
     setup = derive(case)
-    sim = ConfigurableLBMSolver(
+    sim = LBMSolver(
         nx=setup.nx,
         ny=setup.ny,
         re=setup.re_simulated,

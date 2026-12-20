@@ -4,14 +4,14 @@ import pytest
 from src.geometry import NACA4, Cylinder
 from src.physics.coupling import ForceAccumulator, body_loads
 from src.physics.fem import UnitScale
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.solver import LBMSolver
 
 SCALE = UnitScale(dx=0.01, u_phys=2.0, u_lattice=0.05, rho_fluid=1000.0)
 
 
 @pytest.fixture(scope="module")
 def airfoil_sim():
-    sim = LBMIBMSolver(nx=120, ny=61, re=20.0, u_inf=0.05, l_ref=30.0)
+    sim = LBMSolver(nx=120, ny=61, re=20.0, u_inf=0.05, l_ref=30.0)
     body = sim.add_body(NACA4.from_code("2412", 30.0), (40.0, 30.0), -0.2)
     sim.run(200)
     return sim, body
@@ -34,7 +34,7 @@ def test_loads_conserve_force_and_torque(airfoil_sim):
 
 
 def test_drag_points_downstream():
-    sim = LBMIBMSolver(nx=100, ny=51, re=20.0, u_inf=0.05, l_ref=10.0)
+    sim = LBMSolver(nx=100, ny=51, re=20.0, u_inf=0.05, l_ref=10.0)
     body = sim.add_body(Cylinder(10.0), (30.0, 25.0))
     sim.run(100)
     _, forces = body_loads(sim.bodies[body], SCALE)

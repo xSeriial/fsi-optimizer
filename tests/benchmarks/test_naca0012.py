@@ -4,7 +4,7 @@ The simulations take seconds each but are *not* run here: these tests read
 ``data/benchmarks/naca0012_re100_a<alpha>.json`` and skip when a result is
 missing. Generate or refresh them with::
 
-    poetry run python -m src.physics.benchmark_airfoil
+    poetry run python -m src.physics.benchmarks.airfoil
 
 There is no literature value to compare with, so these are consistency checks.
 The bands are of two kinds (the linearity and mirror tolerances were chosen
@@ -32,7 +32,7 @@ import warnings
 import numpy as np
 import pytest
 
-from src.physics.benchmark_airfoil import ALPHAS, CASE, result_path, source_hash
+from src.physics.benchmarks.airfoil import ALPHAS, CASE, result_path, source_hash
 
 
 @pytest.fixture(scope="module")
@@ -43,13 +43,13 @@ def results() -> dict[float, dict]:
         if not path.exists():
             pytest.skip(
                 f"No stored benchmark at {path}. "
-                "Run: poetry run python -m src.physics.benchmark_airfoil"
+                "Run: poetry run python -m src.physics.benchmarks.airfoil"
             )
         out[alpha] = json.loads(path.read_text())
     if any(r["source_sha256"] != source_hash() for r in out.values()):
         warnings.warn(
             "The solver sources changed since the airfoil benchmarks were "
-            "generated; rerun `python -m src.physics.benchmark_airfoil`.",
+            "generated; rerun `python -m src.physics.benchmarks.airfoil`.",
             stacklevel=1,
         )
     return out

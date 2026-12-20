@@ -2,39 +2,25 @@ import numpy as np
 import pytest
 
 from src.geometry import Cylinder
-from src.physics.boundaries import (
-    ConfigurableLBMSolver,
-    default_outlet,
-    parabolic_profile,
-)
-from src.physics.lbm_ibm import LBMIBMSolver
+from src.physics.lbm.boundaries import default_outlet, parabolic_profile
+from src.physics.lbm.solver import LBMSolver
 
 
-def _pair(**bc):
+def test_explicit_defaults_are_bitwise_identical_to_implicit_ones():
     kw = dict(nx=64, ny=33, re=20.0, u_inf=0.05, l_ref=8.0)
-    base, conf = LBMIBMSolver(**kw), ConfigurableLBMSolver(**kw, **bc)
-    for s in (base, conf):
-        s.add_body(Cylinder(8.0), (20.0, 16.3))
-    return base, conf
-
-
-def test_defaults_are_bitwise_identical_to_base_solver():
-    base, conf = _pair()
-    assert conf.default_boundaries and conf.outlet == "zero_gradient"
-    for s in (base, conf):
-        s.run(40)
-    np.testing.assert_array_equal(conf.f, base.f)
-    assert conf.forces(0) == base.forces(0)
-
-
-def test_explicit_free_slip_uniform_zero_gradient_is_default():
-    _, conf = _pair(
+    implicit = LBMSolver(**kw)
+    explicit = LBMSolver(
+        **kw,
         top="free_slip",
         bottom="free_slip",
         inlet_profile="uniform",
         outlet="zero_gradient",
     )
-    assert conf.default_boundaries
+    assert implicit.boundary_types() == explicit.boundary_types()
+    for s in (implicit, explicit):
+        s.add_body(Cylinder(8.0), (20.0, 16.3))
+        s.run(40)
+    np.testing.assert_array_equal(explicit.f, implicit.f)
 
 
 @pytest.mark.parametrize(
@@ -49,20 +35,20 @@ def test_explicit_free_slip_uniform_zero_gradient_is_default():
 )
 def test_invalid_combinations_raise(bc):
     with pytest.raises(ValueError):
-        ConfigurableLBMSolver(nx=16, ny=16, **bc)
+        LBMSolver(nx=16, ny=16, **bc)
 
 
 def test_parabolic_peak_mach_limit():
     with pytest.raises(ValueError, match="peak"):
-        ConfigurableLBMSolver(nx=16, ny=16, u_inf=0.25, inlet_profile="parabolic")
+        LBMSolver(nx=16, ny=16, u_inf=0.25, inlet_profile="parabolic")
 
 
 def test_default_outlet():
     assert default_outlet("no_slip", "free_slip") == "pressure"
     assert default_outlet("free_slip", "free_slip") == "zero_gradient"
     assert default_outlet("periodic", "periodic") == "zero_gradient"
-    s = ConfigurableLBMSolver(nx=16, ny=16, top="no_slip", bottom="no_slip")
-    assert s.boundaries() == {
+    s = LBMSolver(nx=16, ny=16, top="no_slip", bottom="no_slip")
+    assert s.boundary_types() == {
         "top": "no_slip",
         "bottom": "no_slip",
         "inlet_profile": "uniform",
@@ -82,14 +68,14 @@ def test_parabolic_profile_mean_peak_and_wall_zeros():
 
 
 def test_parabolic_reset_initialises_profile():
-    s = ConfigurableLBMSolver(nx=16, ny=21, inlet_profile="parabolic")
+    s = LBMSolver(nx=16, ny=21, inlet_profile="parabolic")
     _, u = s.macroscopic()
     np.testing.assert_allclose(u[0], np.tile(parabolic_profile(21, 0.05), (16, 1)))
 
 
 @pytest.mark.parametrize("wall", ["periodic", "free_slip"])
 def test_uniform_flow_without_bodies_stays_uniform(wall):
-    s = ConfigurableLBMSolver(nx=24, ny=12, top=wall, bottom=wall, outlet="pressure")
+    s = LBMSolver(nx=24, ny=12, top=wall, bottom=wall, outlet="pressure")
     s.run(50)
     rho, u = s.macroscopic()
     np.testing.assert_allclose(u[0], 0.05, atol=1e-12)
@@ -98,7 +84,7 @@ def test_uniform_flow_without_bodies_stays_uniform(wall):
 
 
 def test_no_slip_walls_conserve_mass_and_brake_the_wall_rows():
-    s = ConfigurableLBMSolver(
+    s = LBMSolver(
         nx=12, ny=15, top="no_slip", bottom="no_slip", inlet_profile="parabolic"
     )
     s.apply_inlet_outlet = lambda fs: None  # closed periodic box in x

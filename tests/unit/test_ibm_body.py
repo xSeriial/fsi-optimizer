@@ -4,9 +4,8 @@ import numpy as np
 import pytest
 
 from src.geometry import NACA4, Cylinder, Rectangle
-from src.physics import lbm_kernels
-from src.physics.ibm import ImmersedBody, check_no_overlap
-from src.physics.lbm_ibm import LBMIBMCylinder
+from src.physics.lbm import kernels
+from src.physics.lbm.ibm import ImmersedBody, check_no_overlap
 
 
 def _body(geom, pos=(40.0, 32.0), angle=0.0, nx=96, ny=64, spacing=1.0, reg=0.01):
@@ -14,19 +13,13 @@ def _body(geom, pos=(40.0, 32.0), angle=0.0, nx=96, ny=64, spacing=1.0, reg=0.01
 
 
 @pytest.mark.parametrize("spacing", [1.0, 0.75, 0.5])
-def test_cylinder_matches_legacy_solver(spacing):
-    sim = LBMIBMCylinder(
-        nx=96, ny=64, diameter=10.0, center=(40.0, 32.0), marker_spacing=spacing
-    )
+def test_cylinder_body_uses_the_exact_ring(spacing):
     body = _body(Cylinder(10.0), spacing=spacing, reg=0.0)
-    assert len(body.markers) == len(sim.markers)
-    # same ring up to the polygon resampling error and a start-angle rotation
-    assert np.allclose(np.sort(np.hypot(*(body.markers - [40, 32]).T)), 5.0, atol=1e-3)
-    assert body.ds.mean() == pytest.approx(sim.ds, rel=1e-3)
-    assert body.marker_volume.sum() == pytest.approx(sim.marker_volume.sum(), rel=1e-3)
-    assert body.marker_volume.mean() == pytest.approx(
-        sim.marker_volume.mean(), rel=1e-3
-    )
+    ring = Cylinder(10.0).markers(spacing)
+    assert np.array_equal(body.markers, ring.points + [40.0, 32.0])
+    assert np.allclose(np.hypot(*(body.markers - [40, 32]).T), 5.0, atol=1e-12)
+    assert np.array_equal(body.ds, ring.ds)
+    assert (body.marker_volume > 0).all()
 
 
 @pytest.mark.parametrize(
@@ -42,14 +35,14 @@ def test_unit_operator_gain_and_positive_weights(geom, angle):
     body = _body(geom, angle=angle)
     ix, iy, w = body.stencil
     ones = np.ones((len(body.markers), 2))
-    field = lbm_kernels.spread(ones, ix, iy, w, body.marker_volume, body.nx, body.ny)
-    gain = lbm_kernels.interpolate(field, ix, iy, w)
+    field = kernels.spread(ones, ix, iy, w, body.marker_volume, body.nx, body.ny)
+    gain = kernels.interpolate(field, ix, iy, w)
     assert gain.min() > 0.85 and gain.max() < 1.12
     assert (body.marker_volume > 0).all()
 
 
 def test_volumes_follow_non_uniform_arc_length():
-    from src.physics.ibm import build_stencil, calibrate_volumes
+    from src.physics.lbm.ibm import build_stencil, calibrate_volumes
 
     theta = np.linspace(0, 2 * np.pi, 40, endpoint=False) ** 1.0
     pts = np.stack([30 + 6 * np.cos(theta), 30 + 6 * np.sin(theta)], axis=1)
@@ -104,8 +97,8 @@ def test_regularization_evens_out_trailing_edge_gain():
         b = _body(NACA4.from_code("2412", 30.0), angle=-0.2, reg=reg)
         ix, iy, w = b.stencil
         ones = np.ones((len(b.markers), 2))
-        f = lbm_kernels.spread(ones, ix, iy, w, b.marker_volume, b.nx, b.ny)
-        g = lbm_kernels.interpolate(f, ix, iy, w)[:, 0]
+        f = kernels.spread(ones, ix, iy, w, b.marker_volume, b.nx, b.ny)
+        g = kernels.interpolate(f, ix, iy, w)[:, 0]
         return g.max() - g.min()
 
     assert gain_range(0.01) < 0.5 * gain_range(0.0)
