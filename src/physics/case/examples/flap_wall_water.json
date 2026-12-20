@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "name": "flap_wall_water",
+  "domain": {"length": 0.22, "height": 0.041},
+  "fluid": {"preset": "water"},
+  "inflow": {"velocity": 0.002, "profile": "parabolic"},
+  "boundaries": {"top": "no_slip", "bottom": "no_slip"},
+  "bodies": [
+    {
+      "name": "flap",
+      "geometry": {"type": "Rectangle", "width": 0.002, "height": 0.02},
+      "position": [0.05, 0.01],
+      "structure": {
+        "material": {"name": "pla"},
+        "supports": [{"type": "ClampWall", "wall": "bottom"}]
+      }
+    }
+  ],
+  "numerics": {"cells_per_length": 20, "u_lattice": 0.05, "reference_length": 0.01}
+}

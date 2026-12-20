@@ -38,11 +38,11 @@ poetry run python -m src.visualization <result_dir> [--animate]       # render a
 Example cases: `src/physics/case/examples/*.json`. Python API: see the docstrings of
 `src.engine.Engine`, `src.physics.case` and `src.physics.coupling.OneWayCoupler`.
 
-## Case file (schema v1, SI units)
+## Case file (schema v2, SI units; v1 files still load)
 
 ```json
 {
-  "schema_version": 1, "name": "naca2412_air",
+  "schema_version": 2, "name": "naca2412_air",
   "domain": {"length": 0.6, "height": 0.3},
   "fluid": {"preset": "air"},
   "inflow": {"velocity": 20.0, "profile": "uniform"},
@@ -62,17 +62,18 @@ Example cases: `src/physics/case/examples/*.json`. Python API: see the docstring
 | `inflow` | `uniform` or `parabolic` (velocity = mean, peak 1.5×) |
 | `boundaries` | walls `free_slip` / `no_slip` / `periodic`; outlet `zero_gradient` / `pressure` / omitted = auto |
 | `bodies` | geometry `Cylinder` / `Ellipse` / `Rectangle` / `NACA4`; `structure: null` = rigid, flow-only |
+| `supports` | `ClampCircle` / `ClampBox` (body frame, m); `ClampWall` (`wall`: `bottom` / `top`, `depth` m) fixes a body that touches or reaches into that wall |
 | `numerics` | `dx = L_ref / cells_per_length`, `dt = u_lattice · dx / U`; `re_override` lowers Re for cheap runs |
 
-Unstable set-ups (`tau < 0.51`, high Mach, bodies within 2 cells of an edge or overlapping,
-supports fixing no node) are rejected with the value to change. `--check` prints the lattice.
+Unstable set-ups (`tau < 0.51`, high Mach, bodies within 2 cells of an edge they are not
+fixed to with `ClampWall` or overlapping, supports fixing no node) are rejected with the value to change. `--check` prints the lattice.
 
 ## Data layout (git-ignored except benchmarks)
 
 - `data/jobs/jobs.sqlite`, `data/jobs/<id>/` — `case.json`, `live.json`, `live_field.npz`, `result/`, `error.txt`
 - `data/cases/<name>/` — results of `python -m src.physics.case`
 - `data/benchmarks/` — reference JSON/PNG (tracked); `.npz` dumps stay local
-- Results are `CouplingResult` (schema v2): `summary.json` + `fields.npz`
+- Results are `CouplingResult` (schema v3): `summary.json` + `fields.npz`
 
 ## Tests
 

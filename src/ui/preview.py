@@ -18,7 +18,7 @@ from matplotlib.patches import Polygon
 
 from src.geometry import Geometry
 from src.physics.case import LatticeSetup
-from src.physics.fem import support_from_dict
+from src.physics.fem import ClampWall, support_from_dict
 from src.physics.lbm.boundaries import default_outlet, parabolic_profile
 from src.ui import forms
 from src.visualization import style
@@ -62,13 +62,19 @@ def body_outline(body: dict[str, Any], n: int = 256) -> np.ndarray | None:
     return np.vstack([pts, pts[:1]])
 
 
-def support_polygons(body: dict[str, Any]) -> list[np.ndarray]:
+def support_polygons(
+    body: dict[str, Any], height: float | None = None
+) -> list[np.ndarray]:
     """Computes the support regions of a body in world metres.
 
-    Boxes with open sides are clipped to the body's bounding box.
+    Boxes with open sides are clipped to the body's bounding box. A wall
+    clamp is drawn as a band along the wall, under the body, ``depth`` deep
+    (at least a sliver so it stays visible).
 
     Args:
         body: Body dictionary with a structure.
+        height: Domain height in m (places the top wall); top-wall clamps are
+            skipped without it.
 
     Returns:
         One closed polygon per valid support.
@@ -85,11 +91,24 @@ def support_polygons(body: dict[str, Any]) -> list[np.ndarray]:
     local = geometry.outline(256)
     lo, hi = local.min(axis=0), local.max(axis=0)
     rot = _rotation(angle)
+    world = local @ rot.T + origin
     out = []
     for data in structure.get("supports", []):
         try:
             support = support_from_dict(data)
         except TypeError, ValueError:
+            continue
+        if isinstance(support, ClampWall):
+            if support.wall == "top" and height is None:
+                continue
+            x0, x1 = world[:, 0].min(), world[:, 0].max()
+            span = world[:, 1].max() - world[:, 1].min()
+            band = max(support.depth, 0.04 * span)
+            if support.wall == "bottom":
+                y0, y1 = 0.0, band
+            else:
+                y0, y1 = height - band, height
+            out.append(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]))
             continue
         if data.get("type") == "ClampCircle":
             t = np.linspace(0, 2 * np.pi, 64)
@@ -210,7 +229,7 @@ def draw_case_preview(
         if outline is None:
             continue
         ax.add_patch(Polygon(outline, closed=True, fc=style.SOLID, ec=style.INK, lw=1))
-        for poly in support_polygons(body):
+        for poly in support_polygons(body, height):
             ax.add_patch(
                 Polygon(
                     poly, closed=True, fc="none", ec=SUPPORT_COLOR, lw=1.2, hatch="////"

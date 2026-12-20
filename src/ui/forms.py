@@ -14,6 +14,7 @@ from typing import Any
 
 from src.physics.case import FLUID_PRESETS
 from src.physics.fem import list_materials
+from src.physics.fem.supports import WALL_SIDES
 from src.physics.lbm.boundaries import INLET_PROFILES, OUTLET_TYPES, WALL_TYPES
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "physics" / "case" / "examples"
@@ -73,8 +74,17 @@ SUPPORT_FIELDS: dict[str, tuple[Field, ...]] = {
         Field("ymin", "y min", "m", None, optional=True),
         Field("ymax", "y max", "m", None, optional=True),
     ),
+    "ClampWall": (Field("depth", "Depth from wall", "m", 0.0, 0.0),),
 }
-SUPPORT_LABELS = {"ClampCircle": "Clamp circle", "ClampBox": "Clamp box"}
+SUPPORT_LABELS = {
+    "ClampCircle": "Clamp circle",
+    "ClampBox": "Clamp box",
+    "ClampWall": "Clamp at wall",
+}
+# choice inputs of a support type: {type: {key: {value: label}}}
+SUPPORT_CHOICES: dict[str, dict[str, dict[str, str]]] = {
+    "ClampWall": {"wall": {w: f"{w} wall" for w in WALL_SIDES}},
+}
 
 WALL_OPTIONS = {w: w.replace("_", "-") for w in WALL_TYPES}
 INLET_OPTIONS = {p: p for p in INLET_PROFILES}
@@ -198,6 +208,14 @@ def default_support(kind: str = "ClampCircle") -> dict[str, Any]:
             "type": kind,
             "center": [0.0, 0.0],
             "radius": 0.002,
+            "fix_x": True,
+            "fix_y": True,
+        }
+    if kind == "ClampWall":
+        return {
+            "type": kind,
+            "wall": "bottom",
+            "depth": 0.0,
             "fix_x": True,
             "fix_y": True,
         }

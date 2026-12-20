@@ -13,7 +13,7 @@ from typing import Any
 
 from src.geometry import Geometry
 from src.physics.case._validate import build_dataclass, require_positive
-from src.physics.fem import Material, Support, support_from_dict
+from src.physics.fem import ClampWall, Material, Support, support_from_dict
 from src.physics.fem.materials import AnalysisMode
 
 # length parameters (in m in a case, in lattice cells in the solver)
@@ -26,6 +26,7 @@ GEOMETRY_LENGTHS: dict[str, tuple[str, ...]] = {
 SUPPORT_LENGTHS: dict[str, tuple[str, ...]] = {
     "ClampCircle": ("center", "radius"),
     "ClampBox": ("xmin", "xmax", "ymin", "ymax"),
+    "ClampWall": ("depth",),
 }
 
 
@@ -175,6 +176,14 @@ class BodySpec:
     def reference_length(self) -> float:
         """Returns the geometry's reference length in m."""
         return self.geometry.reference_length
+
+    @property
+    def wall_anchors(self) -> tuple[str, ...]:
+        """Returns the walls the body's ``ClampWall`` supports fix it to."""
+        if self.structure is None:
+            return ()
+        walls = (s.wall for s in self.structure.supports if isinstance(s, ClampWall))
+        return tuple(dict.fromkeys(walls))
 
     def lattice_geometry(self, dx: float) -> Geometry:
         """Converts the geometry to lattice cells.
