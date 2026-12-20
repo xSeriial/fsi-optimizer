@@ -167,6 +167,9 @@ def test_derive_re_override_and_tau_limit():
     s = derive(CaseSpec.from_dict(data))
     assert s.re_simulated == 40 and s.re_ratio < 1e-2
     assert any("Re override" in w for w in s.warnings)
+    # warnings follow the rows in the CLI summary
+    lines = s.summary().splitlines()
+    assert lines[len(s.rows()) :] == [f"warning: {w}" for w in s.warnings]
 
 
 def test_derive_rejects_bodies_near_the_edge_and_tiny_lattices():
