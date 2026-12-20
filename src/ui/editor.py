@@ -560,7 +560,9 @@ def structure_inputs(
                     setter(material, field.key, changed),
                     marker=f"body-{i}-{field.key}",
                 )
-    ui.label("Supports (body frame, m)").classes("text-sm text-gray-600")
+    ui.label(
+        "Supports (body frame, m; 'Clamp at wall' fixes a body touching a wall)"
+    ).classes("text-sm text-gray-600")
     for j, support in enumerate(s["supports"]):
         with ui.row().classes("items-center"):
             ui.select(
@@ -570,6 +572,13 @@ def structure_inputs(
                     lambda: d.set_support_type(i, k, e.value)
                 )(),
             ).classes("w-36")
+            choices = forms.SUPPORT_CHOICES.get(support.get("type"), {})
+            for key, options in choices.items():
+                ui.select(
+                    options,
+                    value=support.get(key, next(iter(options))),
+                    on_change=value_setter(support, key, changed),
+                ).classes("w-32").mark(f"body-{i}-support-{j}-{key}")
             for field in forms.SUPPORT_FIELDS.get(support.get("type"), ()):
                 number_input(
                     field,

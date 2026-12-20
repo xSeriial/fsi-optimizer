@@ -37,7 +37,8 @@ from src.physics.lbm.boundaries import (
     default_outlet,
 )
 
-CASE_SCHEMA_VERSION = 1
+CASE_SCHEMA_VERSION = 2  # 2: ClampWall supports
+SUPPORTED_CASE_SCHEMAS = (1, 2)  # 1 is a subset of 2
 
 
 @dataclass(frozen=True)
@@ -383,7 +384,7 @@ class CaseSpec:
             raise ValueError("a case must be a JSON object")
         params = dict(data)
         version = params.pop("schema_version", CASE_SCHEMA_VERSION)
-        if version != CASE_SCHEMA_VERSION:
+        if version not in SUPPORTED_CASE_SCHEMAS:
             raise ValueError(f"unsupported case schema_version {version}")
         known = {f.name for f in fields(CaseSpec)}
         unknown = set(params) - known

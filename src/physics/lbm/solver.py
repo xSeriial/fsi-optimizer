@@ -129,6 +129,7 @@ class LBMSolver:
         *,
         marker_set: MarkerSet | None = None,
         regularization: float | None = None,
+        anchors: tuple[str, ...] = (),
     ) -> int:
         """Places a body in the fluid domain.
 
@@ -141,19 +142,22 @@ class LBMSolver:
                 resampling of the geometry.
             regularization: Volume calibration weight for this body; defaults to
                 the solver's.
+            anchors: Walls (``"bottom"``, ``"top"``) the body is fixed to; it
+                must touch or reach into each (see ``ImmersedBody``).
 
         Returns:
             The id of the new body.
 
         Raises:
             ValueError: If the body is too close to the lattice edge or to
-                another body.
+                another body, or an anchor wall is periodic or not reached.
 
         Note:
             The stored spread force is cleared, so ``macroscopic()`` lacks the
             half-step force correction until the next ``step()``.
         """
         reg = self.regularization if regularization is None else regularization
+        self._check_anchors(anchors)
         body = ImmersedBody(
             geometry.placed(position, angle),
             self.nx,
@@ -161,6 +165,7 @@ class LBMSolver:
             self.marker_spacing,
             reg,
             marker_set,
+            anchors,
         )
         body_id = self._next_id
         check_no_overlap([*self.bodies.values(), body], ids=[*self.bodies, body_id])
@@ -197,12 +202,29 @@ class LBMSolver:
             self.ny,
             self.marker_spacing,
             old.regularization,
+            anchors=old.anchors,
         )
         others = {i: b for i, b in self.bodies.items() if i != body_id}
         check_no_overlap([*others.values(), body], ids=[*others, body_id])
         self.bodies[body_id] = body
         self._packed = None
         self._force_grid = np.zeros((2, self.nx, self.ny))
+
+    def _check_anchors(self, anchors: tuple[str, ...]) -> None:
+        """Rejects anchors on periodic or unknown walls.
+
+        Args:
+            anchors: Wall names.
+
+        Raises:
+            ValueError: If a wall is unknown or periodic.
+        """
+        for wall in anchors:
+            kind = {"bottom": self.bottom, "top": self.top}.get(wall)
+            if kind is None:
+                raise ValueError(f"unknown anchor wall {wall!r}")
+            if kind == "periodic":
+                raise ValueError(f"cannot anchor a body to the periodic {wall} wall")
 
     def remove_body(self, body_id: int) -> None:
         """Removes a body.

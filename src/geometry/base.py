@@ -88,6 +88,24 @@ class MarkerSet:
         """Returns the number of markers."""
         return len(self.points)
 
+    def subset(self, keep: np.ndarray) -> MarkerSet:
+        """Selects some of the markers.
+
+        Args:
+            keep: Boolean mask or index array over the markers.
+
+        Returns:
+            A marker set with the selected markers and the same reference
+            length and centroid.
+        """
+        return MarkerSet(
+            points=self.points[keep],
+            normals=self.normals[keep],
+            ds=self.ds[keep],
+            reference_length=self.reference_length,
+            centroid=self.centroid,
+        )
+
 
 class Geometry(ABC):
     """A parametric closed 2D body (frozen dataclass subclasses).

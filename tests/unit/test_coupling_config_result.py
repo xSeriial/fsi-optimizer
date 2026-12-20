@@ -146,7 +146,7 @@ def test_schema_v1_files_still_load(short_run, tmp_path):
         }
     np.savez_compressed(run / "fields.npz", **arrays)
     loaded = CouplingResult.load(run)
-    assert loaded.schema_version == SCHEMA_VERSION == 2
+    assert loaded.schema_version == SCHEMA_VERSION == 3
     body, ref = loaded.bodies[0], result.bodies[0]
     np.testing.assert_allclose(
         body.strain, ref.strain, atol=1e-9 * np.abs(ref.strain).max()

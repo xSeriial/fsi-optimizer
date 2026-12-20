@@ -10,14 +10,16 @@ reported so the mismatch is visible.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
+from src.physics.case.body import BodySpec
 from src.physics.case.spec import CaseSpec
 from src.physics.coupling import CouplingConfig, StructureSpec
-from src.physics.fem import UnitScale
+from src.physics.fem import ClampWall, Support, UnitScale
+from src.physics.lbm.ibm import WALL_MARGIN, wall_y
 
 CS2 = 1.0 / 3.0
 TAU_MIN = 0.51  # BGK stability margin above 0.5
@@ -36,6 +38,7 @@ class BodyPlacement:
         angle: Counter-clockwise rotation in radians (solver convention).
         reference_length: Reference length in cells.
         bbox: Placed bounding box ``(xmin, ymin, xmax, ymax)`` in cells.
+        anchors: Walls (``"bottom"``, ``"top"``) the body is fixed to.
     """
 
     name: str
@@ -43,6 +46,7 @@ class BodyPlacement:
     angle: float
     reference_length: float
     bbox: tuple[float, float, float, float]
+    anchors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,7 @@ class LatticeSetup:
                     "angle": b.angle,
                     "reference_length": b.reference_length,
                     "bbox": list(b.bbox),
+                    "anchors": list(b.anchors),
                 }
                 for b in self.bodies
             ],
@@ -185,8 +190,10 @@ def derive(case: CaseSpec) -> LatticeSetup:
 
     Raises:
         ValueError: If the lattice is too small, the relaxation time is too
-            close to 0.5 (unstable), the peak Mach number is too high, or a
-            body comes within ``EDGE_CLEARANCE`` cells of the lattice edge.
+            close to 0.5 (unstable), the peak Mach number is too high, a
+            body comes within ``EDGE_CLEARANCE`` cells of a lattice edge it is
+            not anchored to, or a wall-anchored body does not reach its wall or
+            is anchored to a periodic wall.
     """
     num = case.numerics
     l_ref_m = case.reference_length
@@ -242,13 +249,22 @@ def derive(case: CaseSpec) -> LatticeSetup:
         pos = (body.position[0] / dx - 0.5, body.position[1] / dx - 0.5)
         angle = -np.deg2rad(body.angle_of_attack)
         bbox = tuple(float(v) for v in geom.placed(pos, angle).bbox())
+        anchors = body.wall_anchors
+        _check_anchors(body.name, anchors, bbox, case, ny, dx)
         c = EDGE_CLEARANCE
-        if bbox[0] < c or bbox[1] < c or bbox[2] > nx - 1 - c or bbox[3] > ny - 1 - c:
+        if (
+            bbox[0] < c
+            or bbox[2] > nx - 1 - c
+            or ("bottom" not in anchors and bbox[1] < c)
+            or ("top" not in anchors and bbox[3] > ny - 1 - c)
+        ):
             raise ValueError(
                 f"body {body.name!r} must lie at least {c:g} cells "
                 f"({c * dx:.3g} m) inside the domain; its box spans "
                 f"x {bbox[0] * dx:.4g}..{bbox[2] * dx:.4g} m, "
-                f"y {bbox[1] * dx:.4g}..{bbox[3] * dx:.4g} m"
+                f"y {bbox[1] * dx:.4g}..{bbox[3] * dx:.4g} m "
+                "(a body touching a wall must have a structure with a "
+                "ClampWall support)"
             )
         if geom.reference_length < MIN_BODY_CELLS:
             notes.append(
@@ -257,7 +273,12 @@ def derive(case: CaseSpec) -> LatticeSetup:
             )
         bodies.append(
             BodyPlacement(
-                body.name, pos, float(angle), float(geom.reference_length), bbox
+                body.name,
+                pos,
+                float(angle),
+                float(geom.reference_length),
+                bbox,
+                anchors,
             )
         )
     return LatticeSetup(
@@ -276,6 +297,78 @@ def derive(case: CaseSpec) -> LatticeSetup:
         bodies=tuple(bodies),
         warnings=tuple(notes),
     )
+
+
+def _check_anchors(
+    name: str,
+    anchors: tuple[str, ...],
+    bbox: tuple[float, ...],
+    case: CaseSpec,
+    ny: int,
+    dx: float,
+) -> None:
+    """Checks that a body reaches the walls it is anchored to.
+
+    Args:
+        name: Body name.
+        anchors: Anchor walls.
+        bbox: Placed bounding box in cells.
+        case: The case (for the wall types).
+        ny: Lattice nodes in y.
+        dx: Cell size in m.
+
+    Raises:
+        ValueError: If an anchor wall is periodic or the body does not reach
+            it (within ``WALL_MARGIN`` cells).
+    """
+    for wall in anchors:
+        if getattr(case.boundaries, wall) == "periodic":
+            raise ValueError(
+                f"body {name!r} cannot be fixed to the {wall} wall: it is periodic"
+            )
+        y0 = wall_y(wall, ny)
+        gap = bbox[1] - y0 if wall == "bottom" else y0 - bbox[3]
+        if gap > WALL_MARGIN:
+            raise ValueError(
+                f"body {name!r} is fixed to the {wall} wall but ends "
+                f"{gap * dx:.3g} m short of it; move it onto the wall"
+            )
+
+
+def resolve_supports(
+    body: BodySpec,
+    placement: BodyPlacement,
+    ny: int,
+    dx: float,
+    mesh_h: float = 1.0,
+) -> tuple[Support, ...]:
+    """Converts a body's supports to the lattice body frame.
+
+    ``ClampWall`` supports become ``ClampHalfPlane`` clamps whose line lies
+    ``WALL_MARGIN + max(depth, mesh_h)`` cells inside the fluid from the wall
+    line: the band beyond the marker cut of ``ImmersedBody`` is at least one
+    FEM element deep, so round bodies touching the wall in a point still get
+    a clamped region.
+
+    Args:
+        body: The body (with a structure).
+        placement: Its lattice placement.
+        ny: Lattice nodes in y.
+        dx: Cell size in m.
+        mesh_h: FEM element size in cells.
+
+    Returns:
+        Body-frame supports in lattice cells.
+    """
+    out: list[Support] = []
+    for s in body.lattice_supports(dx):
+        if isinstance(s, ClampWall):
+            inward = 1.0 if s.wall == "bottom" else -1.0
+            y0 = wall_y(s.wall, ny) + inward * WALL_MARGIN
+            s = replace(s, depth=max(s.depth, mesh_h))
+            s = s.resolve(placement.position, placement.angle, y0)
+        out.append(s)
+    return tuple(out)
 
 
 def coupling_config(case: CaseSpec, setup: LatticeSetup) -> CouplingConfig:
@@ -312,14 +405,14 @@ def structure_specs(case: CaseSpec, setup: LatticeSetup) -> dict[str, StructureS
         ``StructureSpec`` by body name, for bodies with a structure.
     """
     out = {}
-    for body in case.bodies:
+    for body, placement in zip(case.bodies, setup.bodies, strict=True):
         s = body.structure
         if s is None:
             continue
         mesh_h = 1.0 if s.mesh_size is None else s.mesh_size / setup.dx
         out[body.name] = StructureSpec(
             material=s.material,
-            supports=body.lattice_supports(setup.dx),
+            supports=resolve_supports(body, placement, setup.ny, setup.dx, mesh_h),
             mode=s.mode,
             thickness=s.thickness,
             mesh_h=mesh_h,

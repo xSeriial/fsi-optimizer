@@ -30,8 +30,8 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-SCHEMA_VERSION = 2
-SUPPORTED_SCHEMAS = (1, 2)
+SCHEMA_VERSION = 3  # 3: ClampHalfPlane supports (wall-anchored bodies)
+SUPPORTED_SCHEMAS = (1, 2, 3)
 
 
 def _json_safe(value: Any) -> Any:

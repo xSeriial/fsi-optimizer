@@ -75,7 +75,10 @@ def build_case(case: CaseSpec) -> CaseBuild:
     for body, placement in zip(case.bodies, setup.bodies, strict=True):
         try:
             body_ids[body.name] = sim.add_body(
-                body.lattice_geometry(setup.dx), placement.position, placement.angle
+                body.lattice_geometry(setup.dx),
+                placement.position,
+                placement.angle,
+                anchors=placement.anchors,
             )
         except ValueError as exc:
             raise ValueError(f"body {body.name!r}: {exc}") from exc

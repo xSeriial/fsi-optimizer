@@ -5,17 +5,25 @@ and units as the geometry), so they stay valid when the physical scale ``dx``
 changes. Each support fixes every node inside its region; ``fix_x`` /
 ``fix_y`` allow roller-type supports. All supports round-trip through
 ``to_dict``/``support_from_dict`` for agents and the MCP interface.
+
+``ClampWall`` is the one support defined in the world frame: it fixes the part
+of a body that touches or reaches into a channel wall. It must be turned into
+a body-frame ``ClampHalfPlane`` with ``ClampWall.resolve`` once the body is
+placed (``src.physics.case.setup`` does this).
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal, get_args
 
 import numpy as np
 
 from src.physics.fem.mesh import TriMesh6
+
+WallSide = Literal["bottom", "top"]
+WALL_SIDES: tuple[str, ...] = get_args(WallSide)
 
 
 @dataclass(frozen=True)
@@ -171,6 +179,143 @@ class ClampBox(Support):
         return mask
 
 
+@dataclass(frozen=True)
+class ClampHalfPlane(Support):
+    """Clamps all nodes on one side of a straight line (body frame).
+
+    A node at ``p`` is clamped when ``(p - point) . normal >= 0``.
+
+    Attributes:
+        point: A point on the boundary line in the body frame (lattice cells).
+        normal: Direction pointing into the clamped side; normalised on
+            construction.
+        fix_x: Whether the x displacement is fixed.
+        fix_y: Whether the y displacement is fixed.
+    """
+
+    point: tuple[float, float] = (0.0, 0.0)
+    normal: tuple[float, float] = (0.0, -1.0)
+    fix_x: bool = True
+    fix_y: bool = True
+
+    def __post_init__(self) -> None:
+        """Validates the parameters and normalises ``normal``.
+
+        Raises:
+            ValueError: If a value is not finite, ``normal`` is zero or nothing
+                is fixed.
+        """
+        point = tuple(map(float, self.point))
+        normal = np.asarray(tuple(map(float, self.normal)))
+        if len(point) != 2 or normal.shape != (2,):
+            raise ValueError("point and normal must have two components")
+        if not (np.all(np.isfinite(point)) and np.all(np.isfinite(normal))):
+            raise ValueError("point and normal must be finite")
+        length = float(np.linalg.norm(normal))
+        if length == 0:
+            raise ValueError("normal must not be zero")
+        if not (self.fix_x or self.fix_y):
+            raise ValueError("a support must fix at least one direction")
+        object.__setattr__(self, "point", point)
+        object.__setattr__(self, "normal", tuple(float(v) for v in normal / length))
+
+    def contains(self, points: np.ndarray) -> np.ndarray:
+        """Tests which points lie on the clamped side (line inclusive).
+
+        Args:
+            points: Positions in lattice cells, shape (n, 2).
+
+        Returns:
+            Boolean mask, shape (n,).
+        """
+        d = (points - np.asarray(self.point)) @ np.asarray(self.normal)
+        return d >= -1e-6
+
+
+@dataclass(frozen=True)
+class ClampWall(Support):
+    """Fixes a body to a channel wall it touches or reaches into.
+
+    Every node within ``depth`` of the wall line, or beyond it, is clamped. The
+    wall lies in the world frame, so this support has to be resolved against
+    the body placement with ``resolve`` before it can select nodes.
+
+    Attributes:
+        wall: ``"bottom"`` or ``"top"``.
+        depth: Extent of the clamped band on the fluid side of the wall line
+            (lattice cells in the solver, m in a case); 0 clamps only what
+            lies on or beyond the wall line. A case clamps at least one FEM
+            element (``src.physics.case.setup.resolve_supports``).
+        fix_x: Whether the x displacement is fixed.
+        fix_y: Whether the y displacement is fixed.
+    """
+
+    wall: WallSide = "bottom"
+    depth: float = 0.0
+    fix_x: bool = True
+    fix_y: bool = True
+
+    def __post_init__(self) -> None:
+        """Validates the parameters.
+
+        Raises:
+            ValueError: If the wall is unknown, the depth is negative or not
+                finite, or nothing is fixed.
+        """
+        if self.wall not in WALL_SIDES:
+            raise ValueError(f"unknown wall {self.wall!r}; choose from {WALL_SIDES}")
+        if (
+            isinstance(self.depth, bool)
+            or not isinstance(self.depth, int | float)
+            or not np.isfinite(self.depth)
+            or self.depth < 0
+        ):
+            raise ValueError(f"depth must be a finite number >= 0, got {self.depth!r}")
+        if not (self.fix_x or self.fix_y):
+            raise ValueError("a support must fix at least one direction")
+        object.__setattr__(self, "depth", float(self.depth))
+
+    def contains(self, points: np.ndarray) -> np.ndarray:
+        """Always raises: the wall is not in the body frame.
+
+        Args:
+            points: Positions in lattice cells, shape (n, 2).
+
+        Raises:
+            ValueError: Always; call ``resolve`` first.
+        """
+        raise ValueError(
+            "ClampWall must be resolved against the body placement "
+            "(ClampWall.resolve) before it can select nodes"
+        )
+
+    def resolve(
+        self, position: tuple[float, float], angle: float, wall_y: float
+    ) -> ClampHalfPlane:
+        """Converts the support to the body frame of a placed body.
+
+        Args:
+            position: Lattice position of the body reference point.
+            angle: Counter-clockwise body rotation in radians.
+            wall_y: Lattice y coordinate of the wall line.
+
+        Returns:
+            The equivalent body-frame half-plane clamp.
+        """
+        sign = -1.0 if self.wall == "bottom" else 1.0  # into the wall
+        n_world = np.array([0.0, sign])
+        p_world = np.array([float(position[0]), wall_y - sign * self.depth])
+        c, s = np.cos(angle), np.sin(angle)
+        rot_t = np.array([[c, s], [-s, c]])  # inverse rotation
+        p_body = rot_t @ (p_world - np.asarray(position, dtype=float))
+        return ClampHalfPlane(
+            point=(float(p_body[0]), float(p_body[1])),
+            normal=tuple(float(v) for v in rot_t @ n_world),
+            fix_x=self.fix_x,
+            fix_y=self.fix_y,
+        )
+
+
 def support_from_dict(data: dict[str, Any]) -> Support:
     """Builds a support from ``to_dict`` output.
 
@@ -188,8 +333,9 @@ def support_from_dict(data: dict[str, Any]) -> Support:
     cls = Support._registry.get(name) if isinstance(name, str) else None
     if cls is None:
         raise ValueError(f"unknown support type {name!r}")
-    if "center" in params:
-        params["center"] = tuple(params["center"])
+    for key in ("center", "point", "normal"):
+        if key in params:
+            params[key] = tuple(params[key])
     try:
         return cls(**params)  # type: ignore[call-arg]
     except TypeError as exc:
