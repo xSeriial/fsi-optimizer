@@ -130,20 +130,32 @@ class LatticeSetup:
             "warnings": list(self.warnings),
         }
 
+    def rows(self) -> list[tuple[str, str]]:
+        """Formats the key numbers as labelled rows (CLI report and UI table).
+
+        Returns:
+            ``(label, value)`` rows, without the warnings.
+        """
+        return [
+            ("Lattice", f"{self.nx} × {self.ny} ({self.cells:,} cells)"),
+            ("dx / dt", f"{self.dx:.4g} m / {self.dt:.4g} s"),
+            ("Reference length", f"{self.l_ref:.4g} cells"),
+            ("Lattice velocity", f"{self.u_lattice:.4g}"),
+            ("Mach / tau", f"{self.mach:.3f} / {self.tau:.4f}"),
+            ("Re physical", f"{self.re_physical:.4g}"),
+            ("Re simulated", f"{self.re_simulated:.4g} (ratio {self.re_ratio:.3g})"),
+        ]
+
     def summary(self) -> str:
         """Formats a short human-readable report.
 
         Returns:
-            Multi-line text.
+            Multi-line text: one aligned line per ``rows()`` entry, then one
+            line per warning.
         """
-        lines = [
-            f"lattice {self.nx} x {self.ny} ({self.cells:,} cells), "
-            f"dx = {self.dx:.4g} m, dt = {self.dt:.4g} s",
-            f"L_ref = {self.l_ref:.4g} cells, u = {self.u_lattice:.4g}, "
-            f"Mach = {self.mach:.3f}, tau = {self.tau:.4f}",
-            f"Re physical = {self.re_physical:.4g}, "
-            f"Re simulated = {self.re_simulated:.4g} (ratio {self.re_ratio:.3g})",
-        ]
+        rows = self.rows()
+        width = max(len(label) for label, _ in rows)
+        lines = [f"{label:<{width}}  {value}" for label, value in rows]
         lines += [f"warning: {w}" for w in self.warnings]
         return "\n".join(lines)
 

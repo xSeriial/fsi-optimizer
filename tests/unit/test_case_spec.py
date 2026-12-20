@@ -145,7 +145,15 @@ def test_derive_physical_case():
     assert s.bodies[0].position == pytest.approx((49.5, 39.5))
     assert s.bodies[0].reference_length == pytest.approx(10.0)
     d = json.loads(json.dumps(s.to_dict()))
-    assert d["cells"] == 16000 and "Re physical" in s.summary()
+    assert d["cells"] == 16000
+    rows = dict(s.rows())
+    assert rows["Lattice"] == "200 × 80 (16,000 cells)"
+    assert rows["Reference length"] == "10 cells"
+    # the CLI summary is the same rows, one aligned line each
+    lines = s.summary().splitlines()
+    assert len(lines) == len(rows)
+    for line, (label, value) in zip(lines, s.rows(), strict=True):
+        assert line.startswith(label) and line.endswith(value)
 
 
 def test_derive_re_override_and_tau_limit():
