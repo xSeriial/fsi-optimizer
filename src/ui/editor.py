@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import events, ui
 
-from src.physics.case import LatticeSetup, build_case
+from src.physics.case import build_case
 from src.ui import forms, preview, render
 from src.ui.state import CaseDraft, Validation
 
@@ -123,25 +123,6 @@ def section(title: str, icon: str, opened: bool = True) -> ui.expansion:
         The expansion (use as a context manager).
     """
     return ui.expansion(title, icon=icon, value=opened).classes("w-full")
-
-
-def summary_rows(setup: LatticeSetup) -> list[tuple[str, str]]:
-    """Formats the lattice set-up for the summary table.
-
-    Args:
-        setup: The lattice set-up.
-
-    Returns:
-        ``(label, value)`` rows.
-    """
-    return [
-        ("Lattice", f"{setup.nx} × {setup.ny} ({setup.cells:,} cells)"),
-        ("dx / dt", f"{setup.dx:.4g} m / {setup.dt:.4g} s"),
-        ("Reference length", f"{setup.l_ref:g} cells"),
-        ("Mach / tau", f"{setup.mach:.3f} / {setup.tau:.4f}"),
-        ("Re physical", f"{setup.re_physical:.4g}"),
-        ("Re simulated", f"{setup.re_simulated:.4g} (ratio {setup.re_ratio:.3g})"),
-    ]
 
 
 async def build(state: AppState) -> None:
@@ -269,7 +250,7 @@ async def build(state: AppState) -> None:
         summary.clear()
         with summary:
             if v.setup is not None:
-                for label, value in summary_rows(v.setup):
+                for label, value in v.setup.rows():
                     with ui.row().classes("gap-2"):
                         ui.label(label).classes("w-36 text-gray-600")
                         ui.label(value)
