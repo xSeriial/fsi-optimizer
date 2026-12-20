@@ -65,8 +65,9 @@ Example cases: `src/physics/case/examples/*.json`. Python API: see the docstring
 | `supports` | `ClampCircle` / `ClampBox` (body frame, m); `ClampWall` (`wall`: `bottom` / `top`, `depth` m, at least one element) fixes a body that touches or reaches into that wall; bodies touching a wall need it |
 | `numerics` | `dx = L_ref / cells_per_length`, `dt = u_lattice · dx / U`; `re_override` lowers Re for cheap runs |
 
-Unstable set-ups (`tau < 0.51`, high Mach, bodies within 2 cells of an edge they are not
-fixed to with `ClampWall` or overlapping, supports fixing no node) are rejected with the value to change. `--check` prints the lattice.
+Invalid set-ups are rejected with the value to change: `tau < 0.51`, a high Mach number,
+overlapping bodies, supports that fix no node, and bodies within 2 cells of an edge, unless a
+`ClampWall` support fixes them to that wall. `--check` prints the lattice.
 
 ## Data layout (git-ignored except benchmarks)
 
