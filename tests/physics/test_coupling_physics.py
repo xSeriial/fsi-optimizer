@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from src.geometry import Cylinder
+from src.geometry import Cylinder, Rectangle
 from src.physics.coupling import CouplingConfig, OneWayCoupler, StructureSpec
-from src.physics.fem import ClampCircle, UnitScale, get_material
+from src.physics.fem import ClampCircle, ClampWall, UnitScale, get_material
 from src.physics.lbm.solver import LBMSolver
 
 SPEC = StructureSpec(get_material("aluminium_6061_t6"), (ClampCircle(radius=2.0),))
@@ -74,3 +74,23 @@ def test_doubling_velocity_quadruples_loads_and_stress(run):
         b.displacement, 4 * a.displacement, rtol=1e-8, atol=1e-20
     )
     assert b.cd == pytest.approx(a.cd)
+
+
+def test_wall_mounted_flap_bends_downstream_from_its_clamped_base():
+    sim = LBMSolver(nx=120, ny=40, re=20.0, u_inf=0.05, l_ref=8.0, bottom="no_slip")
+    flap = sim.add_body(Rectangle(4.0, 20.0), (30.0, 9.5), anchors=("bottom",))
+    scale = UnitScale(dx=1e-3, u_phys=0.01, u_lattice=0.05, rho_fluid=1000.0)
+    cfg = CouplingConfig(scale, max_steps=400, chunk=100, window=200, average_steps=100)
+    clamp = ClampWall("bottom").resolve((30.0, 9.5), 0.0, -0.25)
+    coupler = OneWayCoupler(sim, cfg)
+    coupler.attach(flap, StructureSpec(get_material("pla"), (clamp,)))
+    with pytest.warns(RuntimeWarning, match="not steady"):
+        result = coupler.run()
+    body = result.bodies[flap]
+    assert body.force_mean[0] > 0
+    disp = np.linalg.norm(body.displacement, axis=1)
+    y = body.nodes[:, 1]
+    assert disp[np.isclose(y, y.min())].max() == 0.0  # fixed at the wall
+    tip = np.isclose(y, y.max())
+    assert disp[tip].min() > 0.5 * disp.max()  # the free tip moves most
+    assert body.displacement[tip, 0].min() > 0  # downstream
