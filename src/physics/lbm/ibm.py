@@ -6,6 +6,11 @@ stencil on the lattice, calibrated Lagrangian volume weights and the force
 bookkeeping. It carries no fluid state, so several bodies can share a solver.
 
 Arrays are indexed ``[x, y]`` and all lengths are in lattice cells.
+
+A body may be anchored to the bottom or top channel wall: it then touches or
+reaches into the wall, its markers outside the fluid are dropped and the wall
+condition holds the fluid there. Walls lie half a cell outside the first and
+last node rows (``y = -0.5`` and ``y = ny - 0.5``).
 """
 
 from __future__ import annotations
@@ -13,6 +18,28 @@ from __future__ import annotations
 import numpy as np
 
 from src.geometry.base import MarkerSet, PlacedGeometry
+
+WALL_MARGIN = 0.25  # markers closer than this to an anchored wall line are dropped
+
+
+def wall_y(wall: str, ny: int) -> float:
+    """Returns the lattice y coordinate of a channel wall line.
+
+    Args:
+        wall: ``"bottom"`` or ``"top"``.
+        ny: Lattice nodes in y.
+
+    Returns:
+        ``-0.5`` for the bottom wall, ``ny - 0.5`` for the top wall.
+
+    Raises:
+        ValueError: If the wall is unknown.
+    """
+    if wall == "bottom":
+        return -0.5
+    if wall == "top":
+        return ny - 0.5
+    raise ValueError(f"unknown wall {wall!r}; choose 'bottom' or 'top'")
 
 
 def peskin_delta(r: np.ndarray) -> np.ndarray:
@@ -40,6 +67,10 @@ def build_stencil(
         nx: Lattice nodes in x.
         ny: Lattice nodes in y.
 
+    Stencil nodes off the lattice (markers next to an anchored wall) get zero
+    weight, and the weights of such a marker are rescaled to sum to one, a
+    one-sided delta. Stencils fully on the lattice are left untouched.
+
     Returns:
         A tuple ``(ix, iy, weights)``, each of shape (n, 4, 4): the node indices
         (clipped to the lattice) and the delta weights.
@@ -53,6 +84,14 @@ def build_stencil(
     weights = wx[:, :, None] * wy[:, None, :]
     ixx = np.broadcast_to(ix[:, :, None], weights.shape)
     iyy = np.broadcast_to(iy[:, None, :], weights.shape)
+    off_lattice = (ixx < 0) | (ixx > nx - 1) | (iyy < 0) | (iyy > ny - 1)
+    cut = off_lattice.any(axis=(1, 2))
+    if cut.any():
+        weights = np.where(off_lattice, 0.0, weights)
+        total = weights[cut].sum(axis=(1, 2))
+        if (total <= 0).any():
+            raise ValueError("a marker stencil lies entirely off the lattice")
+        weights[cut] /= total[:, None, None]
     return np.clip(ixx, 0, nx - 1), np.clip(iyy, 0, ny - 1), weights
 
 
@@ -116,7 +155,9 @@ class ImmersedBody:
         ny: Lattice nodes in y.
         spacing: Target marker spacing in lattice cells.
         regularization: Tikhonov weight of the volume calibration.
-        marker_set: World-frame markers (points, normals, arc length).
+        anchors: Walls (``"bottom"``, ``"top"``) the body is fixed to.
+        marker_set: World-frame markers (points, normals, arc length); on an
+            anchored body only those inside the fluid.
         stencil: ``(ix, iy, weights)`` arrays of shape (n, 4, 4).
         marker_volume: Calibrated Lagrangian volume of each marker, shape (n,).
         marker_force: Force density applied to the fluid at each marker, shape
@@ -131,6 +172,7 @@ class ImmersedBody:
         spacing: float = 1.0,
         regularization: float = 0.01,
         marker_set: MarkerSet | None = None,
+        anchors: tuple[str, ...] = (),
     ) -> None:
         """Builds markers, stencil and volumes for a placed geometry.
 
@@ -143,17 +185,24 @@ class ImmersedBody:
                 for the plain scalar calibration.
             marker_set: Optional precomputed world-frame markers that replace the
                 resampling of ``placed``.
+            anchors: Walls the body is fixed to; it must touch or reach into
+                each, and its markers closer than ``WALL_MARGIN`` to the wall
+                line, or beyond it, are dropped.
 
         Raises:
-            ValueError: If the body is too small for ``spacing`` or lies within
-                2 cells of the lattice edge (the delta stencil would be clipped).
+            ValueError: If the body is too small for ``spacing``, lies within
+                2 cells of a lattice edge it is not anchored to (the delta
+                stencil would be clipped), does not reach an anchor wall, or
+                keeps no marker.
         """
         self.placed = placed
         self.nx, self.ny, self.spacing = nx, ny, spacing
         self.regularization = regularization
-        self.marker_set: MarkerSet = (
-            marker_set if marker_set is not None else placed.markers(spacing)
-        )
+        self.anchors = tuple(dict.fromkeys(anchors))
+        markers = marker_set if marker_set is not None else placed.markers(spacing)
+        for wall in self.anchors:
+            markers = self._cut_at_wall(markers, wall)
+        self.marker_set: MarkerSet = markers
         self.validate_inside()
         self.stencil = build_stencil(self.marker_set.points, nx, ny)
         self.marker_volume = calibrate_volumes(
@@ -176,20 +225,48 @@ class ImmersedBody:
         """Returns the length used to normalise force coefficients."""
         return self.marker_set.reference_length
 
+    def _cut_at_wall(self, markers: MarkerSet, wall: str) -> MarkerSet:
+        """Drops the markers on or beyond an anchor wall.
+
+        Args:
+            markers: World-frame markers.
+            wall: ``"bottom"`` or ``"top"``.
+
+        Returns:
+            The markers inside the fluid.
+
+        Raises:
+            ValueError: If the body does not reach the wall or no marker is
+                left.
+        """
+        y0 = wall_y(wall, self.ny)
+        bbox = self.placed.bbox()
+        sign = -1.0 if wall == "bottom" else 1.0  # into the wall
+        reach = bbox[1] if wall == "bottom" else bbox[3]
+        if sign * (reach - y0) < -WALL_MARGIN:
+            raise ValueError(
+                f"body anchored to the {wall} wall must touch or reach into it "
+                f"(wall at y={y0:g}, body box {bbox})"
+            )
+        keep = sign * (markers.points[:, 1] - y0) < -WALL_MARGIN
+        if not keep.any():
+            raise ValueError(f"body anchored to the {wall} wall lies inside the wall")
+        return markers.subset(keep)
+
     def validate_inside(self) -> None:
         """Checks that every marker stencil lies on the lattice.
 
-        The stencil spans ``floor(x) - 1 .. floor(x) + 2``.
+        The stencil spans ``floor(x) - 1 .. floor(x) + 2``. Next to an anchor
+        wall the stencil may be cut (see ``build_stencil``).
 
         Raises:
-            ValueError: If any stencil would be clipped by the lattice edge.
+            ValueError: If any stencil would be clipped by an edge the body is
+                not anchored to.
         """
         base = np.floor(self.markers).astype(np.int64)
-        if (
-            base.min() < 1
-            or base[:, 0].max() > self.nx - 3
-            or base[:, 1].max() > self.ny - 3
-        ):
+        low_y = "bottom" not in self.anchors and base[:, 1].min() < 1
+        high_y = "top" not in self.anchors and base[:, 1].max() > self.ny - 3
+        if base[:, 0].min() < 1 or base[:, 0].max() > self.nx - 3 or low_y or high_y:
             raise ValueError(
                 "body must lie at least 2 cells inside the lattice edges "
                 f"(bbox={self.placed.bbox()}, lattice={self.nx}x{self.ny})"
