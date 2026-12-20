@@ -13,6 +13,8 @@ from src.physics.fem.structure import StructuralModel, to_body_frame
 from src.physics.fem.supports import (
     ClampBox,
     ClampCircle,
+    ClampHalfPlane,
+    ClampWall,
     Support,
     fixed_dofs,
     support_from_dict,
@@ -23,6 +25,8 @@ __all__ = [
     "STANDARD_MATERIALS",
     "ClampBox",
     "ClampCircle",
+    "ClampHalfPlane",
+    "ClampWall",
     "FEMResult",
     "FEMSolver",
     "Material",
