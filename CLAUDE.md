@@ -28,5 +28,6 @@ Google-style docstrings (`Args:`, `Returns:`, `Raises:`, `Attributes:`) on every
 ## Workflow
 
 - `/start-task` (issue → `feat|fix/<issue#>-<slug>` branch; never commit to `main`/`develop`) → `/atomic-commit` per logical unit → `/finish-feature` (review + PR).
+- Cloud sessions: ignore the auto-assigned claude/<name> session branch; work and push on the `feat|fix/<issue#>-<slug>` branch from `/start-task`.
 - PR titles are Conventional Commits (`feat: …`, `fix: …`, `docs: …`, `refactor: …`): PRs are squash-merged with the title as the commit message.
 - Keep sessions small and focused on one task.

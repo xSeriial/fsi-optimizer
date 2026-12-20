@@ -83,6 +83,8 @@ poetry run pytest                 # all
 poetry run pytest -m unit         # fast; also: physics, benchmark, ui
 ```
 
+CI (`.github/workflows/ci.yml`) runs ruff and the full suite on every PR into `main`.
+
 Benchmarks only read stored results; regenerate with
 `python -m src.physics.benchmarks.cylinder` / `.airfoil` after solver changes.
 
