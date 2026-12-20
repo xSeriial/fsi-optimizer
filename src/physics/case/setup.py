@@ -10,7 +10,7 @@ reported so the mismatch is visible.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -263,7 +263,8 @@ def derive(case: CaseSpec) -> LatticeSetup:
                 f"({c * dx:.3g} m) inside the domain; its box spans "
                 f"x {bbox[0] * dx:.4g}..{bbox[2] * dx:.4g} m, "
                 f"y {bbox[1] * dx:.4g}..{bbox[3] * dx:.4g} m "
-                "(add a ClampWall support to fix it to a wall)"
+                "(a body touching a wall must have a structure with a "
+                "ClampWall support)"
             )
         if geom.reference_length < MIN_BODY_CELLS:
             notes.append(
@@ -335,19 +336,26 @@ def _check_anchors(
 
 
 def resolve_supports(
-    body: BodySpec, placement: BodyPlacement, ny: int, dx: float
+    body: BodySpec,
+    placement: BodyPlacement,
+    ny: int,
+    dx: float,
+    mesh_h: float = 1.0,
 ) -> tuple[Support, ...]:
     """Converts a body's supports to the lattice body frame.
 
     ``ClampWall`` supports become ``ClampHalfPlane`` clamps whose line lies
-    ``depth + WALL_MARGIN`` cells inside the fluid from the wall line, matching
-    the marker cut of ``ImmersedBody``.
+    ``WALL_MARGIN + max(depth, mesh_h)`` cells inside the fluid from the wall
+    line: the band beyond the marker cut of ``ImmersedBody`` is at least one
+    FEM element deep, so round bodies touching the wall in a point still get
+    a clamped region.
 
     Args:
         body: The body (with a structure).
         placement: Its lattice placement.
         ny: Lattice nodes in y.
         dx: Cell size in m.
+        mesh_h: FEM element size in cells.
 
     Returns:
         Body-frame supports in lattice cells.
@@ -357,6 +365,7 @@ def resolve_supports(
         if isinstance(s, ClampWall):
             inward = 1.0 if s.wall == "bottom" else -1.0
             y0 = wall_y(s.wall, ny) + inward * WALL_MARGIN
+            s = replace(s, depth=max(s.depth, mesh_h))
             s = s.resolve(placement.position, placement.angle, y0)
         out.append(s)
     return tuple(out)
@@ -403,7 +412,7 @@ def structure_specs(case: CaseSpec, setup: LatticeSetup) -> dict[str, StructureS
         mesh_h = 1.0 if s.mesh_size is None else s.mesh_size / setup.dx
         out[body.name] = StructureSpec(
             material=s.material,
-            supports=resolve_supports(body, placement, setup.ny, setup.dx),
+            supports=resolve_supports(body, placement, setup.ny, setup.dx, mesh_h),
             mode=s.mode,
             thickness=s.thickness,
             mesh_h=mesh_h,

@@ -62,7 +62,7 @@ Example cases: `src/physics/case/examples/*.json`. Python API: see the docstring
 | `inflow` | `uniform` or `parabolic` (velocity = mean, peak 1.5×) |
 | `boundaries` | walls `free_slip` / `no_slip` / `periodic`; outlet `zero_gradient` / `pressure` / omitted = auto |
 | `bodies` | geometry `Cylinder` / `Ellipse` / `Rectangle` / `NACA4`; `structure: null` = rigid, flow-only |
-| `supports` | `ClampCircle` / `ClampBox` (body frame, m); `ClampWall` (`wall`: `bottom` / `top`, `depth` m) fixes a body that touches or reaches into that wall |
+| `supports` | `ClampCircle` / `ClampBox` (body frame, m); `ClampWall` (`wall`: `bottom` / `top`, `depth` m, at least one element) fixes a body that touches or reaches into that wall; bodies touching a wall need it |
 | `numerics` | `dx = L_ref / cells_per_length`, `dt = u_lattice · dx / U`; `re_override` lowers Re for cheap runs |
 
 Unstable set-ups (`tau < 0.51`, high Mach, bodies within 2 cells of an edge they are not

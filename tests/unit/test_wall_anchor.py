@@ -197,3 +197,14 @@ def test_ui_default_wall_support_is_valid_and_previewed(flap_data):
     bottom, top = support_polygons(body, height=0.041)
     assert bottom[:, 1].min() == 0.0 and top[:, 1].max() == 0.041
     assert len(support_polygons(body)) == 1  # top band needs the domain height
+
+
+def test_round_body_touching_the_wall_gets_a_clamped_band(flap_data):
+    body = flap_data["bodies"][0]
+    body["geometry"] = {"type": "Cylinder", "diameter": 0.01}
+    body["position"] = [0.05, 0.005]  # touches the bottom wall in one point
+    build = build_case(CaseSpec.from_dict(flap_data))
+    (plane,) = build.coupler.specs[0].supports
+    mesh = build.coupler.structures[0].mesh
+    assert len(plane.nodes(mesh)) > 3
+    assert plane.point[1] == pytest.approx(-10.0 + 0.25 + 1.0)  # margin + 1 element

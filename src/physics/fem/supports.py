@@ -244,7 +244,8 @@ class ClampWall(Support):
         wall: ``"bottom"`` or ``"top"``.
         depth: Extent of the clamped band on the fluid side of the wall line
             (lattice cells in the solver, m in a case); 0 clamps only what
-            lies on or beyond the wall line.
+            lies on or beyond the wall line. A case clamps at least one FEM
+            element (``src.physics.case.setup.resolve_supports``).
         fix_x: Whether the x displacement is fixed.
         fix_y: Whether the y displacement is fixed.
     """
