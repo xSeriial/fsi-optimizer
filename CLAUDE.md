@@ -4,7 +4,7 @@
 
 ## Layout (imports flow left → right only)
 
-`geometry` (parametric shapes, SDF, markers) → `physics` (`lbm/` flow, `fem/` structure, `coupling/`, `case/`) → `engine` (async jobs, SQLite, live files) → `ui` (NiceGUI) · `mcp_server` · `agents` (empty, planned). `visualization` reads physics results only; nothing imports `ui`. `data/` is git-ignored except `data/benchmarks/`.
+`geometry` (parametric shapes, SDF, markers) → `physics` (`lbm/` flow, `fem/` structure, `coupling/`, `case/`, `benchmarks/`) → `engine` (async jobs, SQLite, live files) → `ui` (NiceGUI) · `mcp_server` · `agents` (empty, planned). `visualization` reads physics results only; nothing imports `ui`. `data/` is git-ignored except `data/benchmarks/`.
 
 ## Invariants (easy to break)
 

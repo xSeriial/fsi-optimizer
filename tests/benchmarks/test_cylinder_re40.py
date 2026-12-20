@@ -4,7 +4,7 @@ The 256x128 simulation takes minutes, so it is *not* run here. These tests
 read ``data/benchmarks/cylinder_re40.json`` and are skipped when it is
 missing. Generate or refresh it with::
 
-    poetry run python -m src.physics.benchmark_cylinder
+    poetry run python -m src.physics.benchmarks.cylinder
 
 Reference values (steady flow past a circular cylinder, Re=40):
     * Cd ~ 1.5-1.6 unconfined (Dennis & Chang 1970, Tritton 1959). Here the
@@ -19,7 +19,7 @@ import warnings
 
 import pytest
 
-from src.physics.benchmark_cylinder import RESULT_PATH, source_hash
+from src.physics.benchmarks.cylinder import RESULT_PATH, source_hash
 
 CD_RANGE = (1.4, 2.3)
 LW_RANGE = (1.8, 2.8)
@@ -30,13 +30,13 @@ def result() -> dict:
     if not RESULT_PATH.exists():
         pytest.skip(
             f"No stored benchmark at {RESULT_PATH}. "
-            "Run: poetry run python -m src.physics.benchmark_cylinder"
+            "Run: poetry run python -m src.physics.benchmarks.cylinder"
         )
     data = json.loads(RESULT_PATH.read_text())
     if data["source_sha256"] != source_hash():
         warnings.warn(
             "the solver sources changed since the benchmark was generated; "
-            "rerun `python -m src.physics.benchmark_cylinder`.",
+            "rerun `python -m src.physics.benchmarks.cylinder`.",
             stacklevel=1,
         )
     return data

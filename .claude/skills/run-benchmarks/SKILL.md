@@ -10,9 +10,9 @@ Each result stores a `source_sha256` of the solver sources. When it no longer ma
 the tests emit a warning ("sources changed since this benchmark was generated"); they
 do not fail.
 
-Hashed sources:
-- cylinder: `lbm_ibm.py`, `ibm.py`, `lbm_kernels.py`
-- airfoil: those three plus `geometry/{base,primitives,naca}.py` and `benchmark_airfoil.py`
+Hashed sources (`SOLVER_MODULES` in `src/physics/benchmarks/common.py`):
+`physics/lbm/{lattice,boundaries,ibm,kernels,solver}.py` and `geometry/{base,primitives,naca}.py`,
+plus the runner itself (`benchmarks/airfoil.py`, or `benchmarks/{cylinder,wake}.py`).
 
 ## 1. Check staleness
 
@@ -22,9 +22,9 @@ Hashed sources:
 
 | Result files | Command | Cost |
 |---|---|---|
-| `naca0012_re100_a{m4,0,4,8}.{json,png}` | `poetry run python -m src.physics.benchmark_airfoil` | ~5 s per angle |
-| `cylinder_re40.{json,png}` | `poetry run python -m src.physics.benchmark_cylinder` | minutes |
-| `cylinder_re{20,40}_nx800_ny800_x320.{json,png}` | `poetry run python -m src.physics.benchmark_cylinder --preset niu2006 --re 20` (and `--re 40`) | long: 800×800 lattice |
+| `naca0012_re100_a{m4,0,4,8}.{json,png}` | `poetry run python -m src.physics.benchmarks.airfoil` | ~5 s per angle |
+| `cylinder_re40.{json,png}` | `poetry run python -m src.physics.benchmarks.cylinder` | minutes |
+| `cylinder_re{20,40}_nx800_ny800_x320.{json,png}` | `poetry run python -m src.physics.benchmarks.cylinder --preset niu2006 --re 20` (and `--re 40`) | long: 800×800 lattice |
 
 Run them in the background (`run_in_background`) and wait for the notification.
 

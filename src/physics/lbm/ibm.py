@@ -83,7 +83,7 @@ def calibrate_volumes(
         ds: Arc length of each marker, shape (n,); may be non-uniform.
         ny: Lattice nodes in y (for flattening node indices).
         regularization: Tikhonov weight ``lam``; 0 gives the plain scalar
-            calibration (identical to the legacy ``LBMIBMCylinder``).
+            calibration (used by the cylinder benchmark).
 
     Returns:
         Positive volume weights, shape (n,).
@@ -140,9 +140,9 @@ class ImmersedBody:
             ny: Lattice nodes in y.
             spacing: Target marker arc-length spacing in lattice cells.
             regularization: Tikhonov weight for the volume calibration; use 0
-                to reproduce the legacy scalar calibration.
+                for the plain scalar calibration.
             marker_set: Optional precomputed world-frame markers that replace the
-                resampling of ``placed`` (used to reproduce an exact legacy ring).
+                resampling of ``placed``.
 
         Raises:
             ValueError: If the body is too small for ``spacing`` or lies within

@@ -82,7 +82,7 @@ poetry run pytest -m unit         # fast; also: physics, benchmark, ui
 ```
 
 Benchmarks only read stored results; regenerate with
-`python -m src.physics.benchmark_cylinder` / `benchmark_airfoil` after solver changes.
+`python -m src.physics.benchmarks.cylinder` / `.airfoil` after solver changes.
 
 ## Architecture
 

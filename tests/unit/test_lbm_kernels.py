@@ -3,16 +3,28 @@
 import numpy as np
 import pytest
 
+from src.geometry import Cylinder
 from src.physics.lbm import kernels
-from src.physics.lbm.solver import LBMIBMCylinder
+from src.physics.lbm.solver import LBMSolver
 from tests.unit import numpy_reference as ref
 
 ATOL = 1e-12
 
 
+def _cylinder(nx, ny, diameter, center) -> LBMSolver:
+    sim = LBMSolver(nx, ny, l_ref=diameter, regularization=0.0)
+    sim.add_body(Cylinder(diameter), center)
+    return sim
+
+
 @pytest.fixture(scope="module")
-def sim() -> LBMIBMCylinder:
-    return LBMIBMCylinder(nx=48, ny=40, diameter=10.0, center=(20.0, 20.0))
+def sim() -> LBMSolver:
+    return _cylinder(48, 40, 10.0, (20.0, 20.0))
+
+
+@pytest.fixture(scope="module")
+def body(sim):
+    return sim.bodies[0]
 
 
 @pytest.fixture(scope="module")
@@ -52,9 +64,9 @@ def test_stream_matches_reference_and_is_a_permutation(state):
     assert got.sum() == pytest.approx(f.sum())
 
 
-def test_interpolate_matches_reference(sim, state):
+def test_interpolate_matches_reference(body, state):
     _, force = state
-    ix, iy, w = sim._stencil()
+    ix, iy, w = body.stencil
     assert np.allclose(
         kernels.interpolate(force, ix, iy, w),
         ref.interpolate(force, ix, iy, w),
@@ -62,35 +74,35 @@ def test_interpolate_matches_reference(sim, state):
     )
 
 
-def test_spread_matches_reference(sim):
+def test_spread_matches_reference(sim, body):
     rng = np.random.default_rng(8)
-    values = rng.standard_normal((len(sim.markers), 2))
-    ix, iy, w = sim._stencil()
-    args = (ix, iy, w, sim.marker_volume, sim.nx, sim.ny)
+    values = rng.standard_normal((len(body.markers), 2))
+    ix, iy, w = body.stencil
+    args = (ix, iy, w, body.marker_volume, sim.nx, sim.ny)
     assert np.allclose(
         kernels.spread(values, *args), ref.spread(values, *args), atol=ATOL
     )
 
 
 @pytest.mark.parametrize("iterations", [1, 3, 8])
-def test_multi_direct_forcing_matches_reference(sim, state, iterations):
+def test_multi_direct_forcing_matches_reference(body, state, iterations):
     f, _ = state
     rho, mom = ref.moments(f)
     u_star = mom / rho
-    ix, iy, w = sim._stencil()
-    args = (ix, iy, w, sim.marker_volume, iterations)
+    ix, iy, w = body.stencil
+    args = (ix, iy, w, body.marker_volume, iterations)
     got_force, got_mf = kernels.multi_direct_forcing(rho, u_star, *args)
     want_force, want_mf = ref.multi_direct_forcing(rho, u_star, *args)
     assert np.allclose(got_force, want_force, atol=ATOL)
     assert np.allclose(got_mf, want_mf, atol=ATOL)
 
 
-def test_full_solver_tracks_numpy_reference_over_many_steps(sim, monkeypatch):
+def test_full_solver_tracks_numpy_reference_over_many_steps(monkeypatch):
     """The wired-in solver and an all-NumPy solver stay together for 100 steps."""
-    fast = LBMIBMCylinder(nx=64, ny=40, diameter=8.0, center=(20.0, 20.0))
+    fast = _cylinder(64, 40, 8.0, (20.0, 20.0))
     fast.run(100)
 
-    slow = LBMIBMCylinder(nx=64, ny=40, diameter=8.0, center=(20.0, 20.0))
+    slow = _cylinder(64, 40, 8.0, (20.0, 20.0))
     for name in (
         "moments",
         "collide",
@@ -103,4 +115,6 @@ def test_full_solver_tracks_numpy_reference_over_many_steps(sim, monkeypatch):
     slow.run(100)
 
     assert np.allclose(fast.f, slow.f, atol=1e-10)
-    assert fast.drag_coefficient() == pytest.approx(slow.drag_coefficient(), rel=1e-8)
+    cd_fast, _ = fast.force_coefficients(0)
+    cd_slow, _ = slow.force_coefficients(0)
+    assert cd_fast == pytest.approx(cd_slow, rel=1e-8)
