@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from src.physics.case.spec import GEOMETRY_LENGTHS, SUPPORT_LENGTHS, CaseSpec
+from src.physics.case.body import GEOMETRY_LENGTHS, SUPPORT_LENGTHS
+from src.physics.case.spec import CaseSpec
 from src.ui import forms
 from src.ui.state import CaseDraft
 
