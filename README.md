@@ -69,6 +69,13 @@ Invalid set-ups are rejected with the value to change: `tau < 0.51`, a high Mach
 overlapping bodies, supports that fix no node, and bodies within 2 cells of an edge, unless a
 `ClampWall` support fixes them to that wall. `--check` prints the lattice.
 
+### Re override (non-physical Re)
+
+`re_override` simulates a lower Re than the real one (max ≈ `300 · u_lattice · cells_per_length`,
+see `max_reynolds`). Results are then coefficients at the simulated Re: fine for ranking designs and
+bluff-body loads, not for absolute drag, airfoil lift/drag or stall. Details: editor, Numerics →
+About Re override.
+
 ## Data layout (git-ignored except benchmarks)
 
 - `data/jobs/jobs.sqlite`, `data/jobs/<id>/` — `case.json`, `live.json`, `live_field.npz`, `result/`, `error.txt`

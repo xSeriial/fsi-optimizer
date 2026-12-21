@@ -148,3 +148,34 @@ def test_form_schema_matches_spec():
     assert {k: {renamed.get(f.key, f.key) for f in v} for k, v in fields} == {
         k: set(v) for k, v in SUPPORT_LENGTHS.items()
     }
+
+
+@pytest.mark.parametrize(
+    "field",
+    forms.NUMERICS_FIELDS + forms.RUN_FIELDS + forms.MATERIAL_FIELDS,
+    ids=lambda f: f.key,
+)
+def test_inputs_have_help(field):
+    assert len(field.help) > 20
+
+
+def test_summary_rows_have_help():
+    setup = CaseDraft.example().validate().setup
+    assert setup is not None
+    assert {label for label, _ in setup.rows()} <= set(forms.SUMMARY_HELP)
+
+
+def test_option_help_names_every_option():
+    for options, text in (
+        (forms.WALL_OPTIONS, forms.WALL_HELP),
+        (forms.OUTLET_OPTIONS, forms.OUTLET_HELP),
+        (forms.INLET_OPTIONS, forms.PROFILE_HELP),
+        (forms.MODE_OPTIONS, forms.MODE_HELP),
+    ):
+        for label in options.values():
+            assert label in text
+
+
+def test_re_override_note():
+    assert forms.re_override_note(100.0, 100.0) is None
+    assert forms.re_override_note(100.0, 1.3e5) == "Re override: 100 instead of 1.3e+05"

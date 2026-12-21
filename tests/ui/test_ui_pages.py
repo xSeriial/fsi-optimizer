@@ -87,6 +87,14 @@ async def test_invalid_value_disables_run(user: User):
     assert _one(user, "run").enabled
 
 
+async def test_re_override_shows_badge(user: User):
+    await user.open("/")
+    await user.should_see("About Re override")
+    await user.should_not_see(marker="re-override")
+    _one(user, "numerics-re_override").value = 50
+    await user.should_see(marker="re-override", retries=20)
+
+
 async def test_add_body_adds_card(user: User):
     await user.open("/")
     user.find(marker="add-Ellipse").click()
