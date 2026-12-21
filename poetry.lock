@@ -260,6 +260,7 @@ files = [
 
 [package.dependencies]
 idna = ">=2.8"
+typing_extensions = {version = ">=4.16.0", markers = "python_version < \"3.15\""}
 
 [package.extras]
 trio = ["trio (>=0.32.0)"]
@@ -3365,5 +3366,5 @@ propcache = ">=0.2.1"
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.15,<4"
-content-hash = "6114db8dbbba5ef3312e4004aa9946f6f2a63c898e553fbb2ec742ae13f437e1"
+python-versions = ">=3.14,<4"
+content-hash = "84f1fa6538c2a4d5e98531425d2c1e76575eb43b994d7a3c75302092a4de8545"

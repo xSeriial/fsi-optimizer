@@ -1,6 +1,6 @@
 # fsi-optimizer — Claude rules
 
-2D CFD (LBM/IBM) → FEM fluid–structure tool with agentic optimization. Python 3.15, Poetry. See README.md for usage.
+2D CFD (LBM/IBM) → FEM fluid–structure tool with agentic optimization. Python ≥3.14 (`requires-python`), Poetry. See README.md for usage.
 
 ## Layout (imports flow left → right only)
 
