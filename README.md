@@ -78,9 +78,9 @@ About Re override.
 
 ## Onboarding
 
-New to the code? `claude --agent onboarding` starts an interactive, read-only tour
-(`.claude/agents/onboarding.md`): project overview, then module by module with questions
-to check understanding.
+New to the code? Run `/onboard` in Claude Code (`.claude/skills/onboard/SKILL.md`) for an
+interactive, read-only tour: project overview, then module by module with questions to check
+understanding. `/onboard engine` starts at a given module.
 
 ## Data layout (git-ignored except benchmarks)
 
