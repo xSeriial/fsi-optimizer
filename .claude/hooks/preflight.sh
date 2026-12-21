@@ -5,13 +5,15 @@ cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 
 fails=()
 fail() { fails+=("$1"); }
-t() { timeout 20 "$@"; }  # keep a hung network call from stalling start-up
+export GIT_TERMINAL_PROMPT=0  # fail fast instead of waiting on a credential prompt
+# Keep a hung call from stalling start-up (`timeout` is GNU coreutils; absent on stock macOS).
+if command -v timeout >/dev/null 2>&1; then t() { timeout 20 "$@"; }; else t() { "$@"; }; fi
 
 # Python env (finish-feature, run-benchmarks, atomic-commit): one interpreter start.
 if ! command -v poetry >/dev/null 2>&1; then
   fail "poetry not on PATH (install Poetry, then run: poetry install)"
 else
-  py=$(poetry env info -e 2>/dev/null)
+  py=$(t poetry env info -e 2>/dev/null)
   if [[ ! -x $py ]]; then
     fail "no Poetry venv (run: poetry install)"
   else
@@ -36,12 +38,13 @@ fi
 
 # GitHub (start-task, finish-feature): REST must work; GraphQL porcelain is blocked in cloud sessions.
 url=$(git remote get-url origin 2>/dev/null)
-slug=$(sed -E 's#(\.git)?/*$##; s#.*github\.com[:/]##' <<<"$url")
+# owner/repo = last two path segments; works for https, SSH and proxy (…/git/owner/repo) remotes.
+slug=$(sed -E 's#(\.git)?/*$##; s#.*[:/]([^:/]+/[^:/]+)$#\1#' <<<"$url")
 if [[ -z $url ]]; then
   fail "no git remote 'origin'"
 else
   if ! heads=$(t git ls-remote --heads origin develop main 2>/dev/null); then
-    fail "cannot reach origin ($url)"
+    fail "cannot reach origin ($slug)"
   elif [[ -z $heads ]]; then
     fail "origin has neither develop nor main (start-task bases branches on them)"
   fi
@@ -58,7 +61,7 @@ for h in .claude/hooks/*.sh; do
   [[ -x $h ]] || fail "$h is not executable (chmod +x $h)"
 done
 for s in .claude/skills/*/SKILL.md; do
-  fm=$(awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1' "$s")
+  fm=$(awk '{sub(/\r$/, "")} NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1' "$s")
   grep -q '^name: *[^ ]' <<<"$fm" || fail "$s: frontmatter lacks 'name'"
   grep -q '^description: *[^ ]' <<<"$fm" || fail "$s: frontmatter lacks 'description'"
 done
