@@ -7,7 +7,7 @@ description: Run final tests, trigger an isolated subagent code review, and open
 
 1. Extract the issue number `N` from the branch name (`^(feat|fix)/N-`). Verify it with `gh api repos/{owner}/{repo}/issues/N` (GET only; it must exist and not be a pull request). If there is no issue, stop and tell the user.
 2. Ensure all changes are committed atomically via `/atomic-commit` and `git status` is clean.
-3. Run the full test suite (`poetry run pytest`). Fix any failures before proceeding.
+3. Run the tests the branch needs: `poetry run python -m scripts.select_tests --run`. It picks targets from the diff against the base branch (full suite for `src/geometry`, `src/physics`, config and unknown paths; see `scripts/select_tests.py`) and runs them. Fix any failures before proceeding. Keep its `#` reason lines for the PR body. Run the full `poetry run pytest` instead only if the user asks; CI runs it on every PR anyway.
 4. Spawn the `pr-reviewer` subagent to inspect the full diff against the base branch (`develop` if it exists, otherwise `main`).
 5. Fix any critical bugs, missing edge cases, or security issues flagged by `pr-reviewer`, creating a clean atomic commit for any fixes.
 6. Push the current branch to origin (`git push -u origin HEAD`).
@@ -18,5 +18,5 @@ description: Run final tests, trigger an isolated subagent code review, and open
    - A clear summary of what changed and why.
    - `Closes #N` on its own line.
    - A list of the atomic commits included.
-   - Verification steps / test results for human review.
+   - Verification steps / test results for human review, including which tests ran and why (the `select_tests` reason lines).
 9. Output the PR URL so the user can review it. **Never merge the PR.**

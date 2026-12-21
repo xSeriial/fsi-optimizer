@@ -17,6 +17,7 @@
 
 ## Commands
 
+- Scoped tests (what the skills run): `poetry run python -m scripts.select_tests [--fast] --run` picks tests from the diff against the base branch; rules in `scripts/select_tests.py`.
 - Fast tests: `poetry run pytest -m "unit or physics"` (includes `tests/unit/test_docs.py`, which fails when README/CLAUDE.md name a missing path, symbol or CLI flag). Full: `poetry run pytest` (`benchmark` reads stored results, `ui` needs Playwright Chromium).
 - Lint/format: `poetry run ruff check --fix . && poetry run ruff format .` (a hook formats each edited `.py` file).
 - Session start: `.claude/hooks/preflight.sh` (SessionStart hook) checks the Poetry env against `requires-python`, GitHub/origin access, hooks and skills; if it lists problems, tell the user before starting work.
