@@ -1,6 +1,6 @@
 # fsi-optimizer — Claude rules
 
-2D CFD (LBM/IBM) → FEM fluid–structure tool with agentic optimization. Python 3.15, Poetry. See README.md for usage.
+2D CFD (LBM/IBM) → FEM fluid–structure tool with agentic optimization. Python ≥3.14 (`requires-python`), Poetry. See README.md for usage.
 
 ## Layout (imports flow left → right only)
 
@@ -19,6 +19,7 @@
 
 - Fast tests: `poetry run pytest -m "unit or physics"` (includes `tests/unit/test_docs.py`, which fails when README/CLAUDE.md name a missing path, symbol or CLI flag). Full: `poetry run pytest` (`benchmark` reads stored results, `ui` needs Playwright Chromium).
 - Lint/format: `poetry run ruff check --fix . && poetry run ruff format .` (a hook formats each edited `.py` file).
+- Session start: `.claude/hooks/preflight.sh` (SessionStart hook) checks the Poetry env against `requires-python`, GitHub/origin access, hooks and skills; if it lists problems, tell the user before starting work.
 - Deps: `poetry add <pkg>`. Never edit `poetry.lock` or `.env*` by hand (hooks enforce this).
 
 ## Style
