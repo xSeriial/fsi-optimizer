@@ -13,15 +13,24 @@ if ! command -v poetry >/dev/null 2>&1; then
 else
   py=$(poetry env info -e 2>/dev/null)
   if [[ ! -x $py ]]; then
-    fail "no Poetry venv (run: poetry env use python3.15 && poetry install)"
+    fail "no Poetry venv (run: poetry install)"
   else
-    out=$(t "$py" -c '
-import sys, importlib.util as u
-ok = sys.version_info >= (3, 15)
-miss = [m for m in ("pytest", "ruff", "src") if u.find_spec(m) is None]
-print(sys.version.split()[0], ",".join(miss))
-sys.exit(0 if ok and not miss else 1)' 2>&1) \
-      || fail "Python env: version/missing modules = '$out' (need >=3.15 with pytest, ruff; run: poetry install)"
+    # Minimum version comes from pyproject.toml's requires-python (">=X.Y...").
+    if ! out=$(t "$py" -c '
+import re, sys, tomllib, importlib.util as u
+spec = tomllib.load(open("pyproject.toml", "rb"))["project"]["requires-python"]
+m = re.search(r">=\s*(\d+)\.(\d+)", spec)
+need = (int(m[1]), int(m[2])) if m else (0, 0)
+probs = []
+if sys.version_info[:2] < need:
+    probs.append(f"Python {sys.version.split()[0]} < {need[0]}.{need[1]} ({spec})")
+miss = [x for x in ("pytest", "ruff", "src") if u.find_spec(x) is None]
+if miss:
+    probs.append("missing modules: " + ", ".join(miss))
+print("; ".join(probs))
+sys.exit(1 if probs else 0)' 2>&1); then
+      fail "Python env: ${out:-check failed} (fix: poetry env use python3.X && poetry install)"
+    fi
   fi
 fi
 
