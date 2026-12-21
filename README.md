@@ -76,6 +76,12 @@ see `max_reynolds`). Results are then coefficients at the simulated Re: fine for
 bluff-body loads, not for absolute drag, airfoil lift/drag or stall. Details: editor, Numerics →
 About Re override.
 
+## Onboarding
+
+New to the code? Run `/onboard` in Claude Code (`.claude/skills/onboard/SKILL.md`) for an
+interactive, read-only tour: project overview, then module by module with questions to check
+understanding. `/onboard engine` starts at a given module.
+
 ## Data layout (git-ignored except benchmarks)
 
 - `data/jobs/jobs.sqlite`, `data/jobs/<id>/` — `case.json`, `live.json`, `live_field.npz`, `result/`, `error.txt`
