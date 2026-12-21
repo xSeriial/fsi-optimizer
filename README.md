@@ -71,15 +71,10 @@ overlapping bodies, supports that fix no node, and bodies within 2 cells of an e
 
 ### Re override (non-physical Re)
 
-A lattice runs stably only up to `Re ≈ 300 · u_lattice · cells_per_length` (`max_reynolds`); above it,
-raise `cells_per_length` (cost ∝ cells³) or set `numerics.re_override` to simulate a lower Re
-(higher viscosity). Loads are scaled to SI with ρU², so results are force coefficients
-**at the simulated Re**. They remain useful for ranking design variants, pressure-dominated
-loads on bluff bodies and the location of stress peaks; they are not reliable for absolute
-drag of streamlined bodies, airfoil lift/drag, stall or shedding frequency. Keep the simulated
-Re in the flow regime of the real one (steady / shedding / turbulent) and check that results
-hold for 2–3 override values. The editor explains every input in a tooltip and flags an
-active override with a badge.
+`re_override` simulates a lower Re than the real one (max ≈ `300 · u_lattice · cells_per_length`,
+see `max_reynolds`). Results are then coefficients at the simulated Re: fine for ranking designs and
+bluff-body loads, not for absolute drag, airfoil lift/drag or stall. Details: editor, Numerics →
+About Re override.
 
 ## Data layout (git-ignored except benchmarks)
 
