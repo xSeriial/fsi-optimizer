@@ -18,6 +18,7 @@ from nicegui import events, ui
 from src.physics.case import build_case
 from src.ui import forms, preview, render
 from src.ui.state import CaseDraft, Validation
+from src.ui.widgets import help_icon, re_badge, with_help
 
 if TYPE_CHECKING:
     from src.ui.app import AppState
@@ -106,6 +107,7 @@ def number_input(
     ).classes("w-40")
     if field.optional:
         widget.props("clearable")
+    with_help(widget, field.help)
     if marker:
         widget.mark(marker)
     return widget
@@ -251,9 +253,15 @@ async def build(state: AppState) -> None:
         with summary:
             if v.setup is not None:
                 for label, value in v.setup.rows():
-                    with ui.row().classes("gap-2"):
-                        ui.label(label).classes("w-36 text-gray-600")
+                    with ui.row().classes("gap-2 items-center"):
+                        with ui.row().classes("w-40 gap-1 items-center no-wrap"):
+                            ui.label(label).classes("text-gray-600")
+                            if label in forms.SUMMARY_HELP:
+                                help_icon(forms.SUMMARY_HELP[label])
                         ui.label(value)
+                note = forms.re_override_note(v.setup.re_simulated, v.setup.re_physical)
+                if note:
+                    re_badge(note).mark("re-override")
         messages.clear()
         with messages:
             for error in v.errors:
@@ -326,7 +334,7 @@ def fluid_section(d: CaseDraft, changed: Callable[[], None]) -> None:
     data = d.data
     with ui.row():
         select = ui.select(forms.FLUID_OPTIONS, label="Fluid", value=d.fluid_choice())
-        select.classes("w-72").mark("fluid")
+        with_help(select.classes("w-72").mark("fluid"), forms.FLUID_HELP)
     custom = ui.row()
 
     def draw_custom() -> None:
@@ -355,17 +363,29 @@ def fluid_section(d: CaseDraft, changed: Callable[[], None]) -> None:
     inflow = data.setdefault("inflow", {})
     with ui.row():
         number_input(
-            forms.Field("velocity", "Inflow velocity", "m/s", None, 0.0),
+            forms.Field(
+                "velocity",
+                "Inflow velocity",
+                "m/s",
+                None,
+                0.0,
+                help=forms.INFLOW_VELOCITY_HELP,
+            ),
             inflow.get("velocity"),
             setter(inflow, "velocity", changed),
             marker="inflow-velocity",
         )
-        ui.select(
-            forms.INLET_OPTIONS,
-            label="Profile",
-            value=inflow.get("profile", "uniform"),
-            on_change=value_setter(inflow, "profile", changed),
-        ).classes("w-40").mark("inflow-profile")
+        with_help(
+            ui.select(
+                forms.INLET_OPTIONS,
+                label="Profile",
+                value=inflow.get("profile", "uniform"),
+                on_change=value_setter(inflow, "profile", changed),
+            )
+            .classes("w-44")
+            .mark("inflow-profile"),
+            forms.PROFILE_HELP,
+        )
 
 
 def boundary_section(d: CaseDraft, changed: Callable[[], None]) -> None:
@@ -383,18 +403,28 @@ def boundary_section(d: CaseDraft, changed: Callable[[], None]) -> None:
 
     with ui.row():
         for key, label in (("top", "Top wall"), ("bottom", "Bottom wall")):
+            with_help(
+                ui.select(
+                    forms.WALL_OPTIONS,
+                    label=label,
+                    value=b.get(key, "free_slip"),
+                    on_change=lambda e, k=key: set_value(k, e.value),
+                )
+                .classes("w-40")
+                .mark(f"wall-{key}"),
+                forms.WALL_HELP,
+            )
+        with_help(
             ui.select(
-                forms.WALL_OPTIONS,
-                label=label,
-                value=b.get(key, "free_slip"),
-                on_change=lambda e, k=key: set_value(k, e.value),
-            ).classes("w-36").mark(f"wall-{key}")
-        ui.select(
-            forms.OUTLET_OPTIONS,
-            label="Outlet",
-            value=b.get("outlet") or "auto",
-            on_change=lambda e: set_value("outlet", e.value),
-        ).classes("w-40").mark("outlet")
+                forms.OUTLET_OPTIONS,
+                label="Outlet",
+                value=b.get("outlet") or "auto",
+                on_change=lambda e: set_value("outlet", e.value),
+            )
+            .classes("w-44")
+            .mark("outlet"),
+            forms.OUTLET_HELP,
+        )
     ui.label(
         "Periodic walls are set on both sides together; 'auto' uses a pressure "
         "outlet next to no-slip walls."
@@ -534,19 +564,32 @@ def structure_inputs(
             value=CaseDraft.material_choice(s["material"]),
             on_change=lambda e: structural(lambda: d.set_material(i, e.value))(),
         ).classes("w-56").mark(f"body-{i}-material")
-        ui.select(
-            forms.MODE_OPTIONS,
-            label="Analysis",
-            value=s.get("mode", "plane_strain"),
-            on_change=value_setter(s, "mode", changed),
-        ).classes("w-36")
+        with_help(
+            ui.select(
+                forms.MODE_OPTIONS,
+                label="Analysis",
+                value=s.get("mode", "plane_strain"),
+                on_change=value_setter(s, "mode", changed),
+            ).classes("w-40"),
+            forms.MODE_HELP,
+        )
         number_input(
-            forms.Field("thickness", "Thickness", "m", 1.0, 0.0),
+            forms.Field(
+                "thickness", "Thickness", "m", 1.0, 0.0, help=forms.THICKNESS_HELP
+            ),
             s.get("thickness", 1.0),
             setter(s, "thickness", changed),
         )
         number_input(
-            forms.Field("mesh_size", "Mesh size", "m", None, 0.0, optional=True),
+            forms.Field(
+                "mesh_size",
+                "Mesh size",
+                "m",
+                None,
+                0.0,
+                optional=True,
+                help=forms.MESH_SIZE_HELP,
+            ),
             s.get("mesh_size"),
             setter(s, "mesh_size", changed),
         )
@@ -560,9 +603,11 @@ def structure_inputs(
                     setter(material, field.key, changed),
                     marker=f"body-{i}-{field.key}",
                 )
-    ui.label(
-        "Supports (body frame, m; 'Clamp at wall' fixes a body touching a wall)"
-    ).classes("text-sm text-gray-600")
+    with ui.row().classes("items-center gap-1"):
+        ui.label(
+            "Supports (body frame, m; 'Clamp at wall' fixes a body touching a wall)"
+        ).classes("text-sm text-gray-600")
+        help_icon(forms.SUPPORTS_HELP)
     for j, support in enumerate(s["supports"]):
         with ui.row().classes("items-center"):
             ui.select(
@@ -617,6 +662,12 @@ def numerics_section(d: CaseDraft, changed: Callable[[], None]) -> None:
                 setter(numerics, field.key, changed),
                 marker=f"numerics-{field.key}",
             )
+    with (
+        ui.expansion("About Re override", icon="info")
+        .classes("w-full")
+        .mark("re-override-help")
+    ):
+        ui.markdown(forms.RE_OVERRIDE_TEXT).classes("text-sm")
     with ui.expansion("Run settings", icon="tune").classes("w-full"):
         with ui.row():
             for field in forms.RUN_FIELDS:

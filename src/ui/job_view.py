@@ -27,8 +27,9 @@ from src.engine.engine import ERROR_FILE
 from src.engine.worker import RESULT_DIR
 from src.physics.case import derive
 from src.physics.coupling import CouplingResult
-from src.ui import render
+from src.ui import forms, render
 from src.ui.jobs_view import status_badge
+from src.ui.widgets import re_badge
 from src.visualization import (
     plot_flow,
     plot_overview,
@@ -169,6 +170,9 @@ async def build(state: AppState, job_id: str) -> None:
             ui.label(f"{record.name}").classes("text-xl")
             ui.label(job_id).classes("text-gray-500")
             badge_slot = ui.row()
+            note = forms.re_override_note(setup.re_simulated, setup.re_physical)
+            if note:
+                re_badge(note).mark("re-override")
             ui.space()
             actions = ui.row()
         info = ui.label().classes("text-gray-600").mark("job-info")

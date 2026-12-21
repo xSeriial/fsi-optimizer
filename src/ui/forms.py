@@ -8,6 +8,7 @@ All lengths are in m, as in a ``CaseSpec``.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ class Field:
         minimum: Smallest allowed value, or ``None``.
         step: Spin step of the input.
         optional: Whether the value may be left empty (``None``).
+        help: Short explanation shown as a tooltip: what the value does and
+            when to change it (empty for none).
     """
 
     key: str
@@ -41,6 +44,7 @@ class Field:
     minimum: float | None = None
     step: float | None = None
     optional: bool = False
+    help: str = ""
 
     @property
     def title(self) -> str:
@@ -97,28 +101,255 @@ FLUID_OPTIONS = {
     "custom": "custom",
 }
 MODE_OPTIONS = {"plane_strain": "plane strain", "plane_stress": "plane stress"}
+
+FLUID_HELP = (
+    "Fluid properties at 20 °C. Density scales the loads, kinematic viscosity "
+    "sets the Reynolds number Re = U L / ν."
+)
+INFLOW_VELOCITY_HELP = "Mean inflow speed; with the fluid and body size it sets Re."
+PROFILE_HELP = (
+    "uniform: free stream (open flow around a body). parabolic: fully developed "
+    "channel flow (pair with no-slip walls); the peak is 1.5× the mean."
+)
+WALL_HELP = (
+    "free-slip: no friction, mimics open flow far from the body. no-slip: a real "
+    "channel wall. periodic: top and bottom connect (rows of bodies)."
+)
+OUTLET_HELP = (
+    "zero-gradient: flow leaves freely (open flow). pressure: fixed outlet "
+    "pressure, needed with no-slip walls. auto picks by the walls."
+)
+MODE_HELP = (
+    "plane strain: a long body, deep out of the plane (beams, profiles). plane "
+    "stress: a thin plate loaded in its plane."
+)
+THICKNESS_HELP = (
+    "Depth out of the plane; forces are per this depth. Keep 1 m for per-metre results."
+)
+MESH_SIZE_HELP = (
+    "FEM element size; empty uses one lattice cell. Smaller resolves stress "
+    "peaks near supports better but solves slower."
+)
+SUPPORTS_HELP = (
+    "Where the body is held. Clamp circle/box fix the nodes inside the region "
+    "(body frame, m); clamp at wall fixes a body touching a wall."
+)
+# tooltips of the lattice summary rows (``LatticeSetup.rows`` labels)
+SUMMARY_HELP = {
+    "Lattice": "Grid size; the run time grows with the cell count.",
+    "dx / dt": "Physical size of one cell and duration of one step.",
+    "Reference length": "Reference length in cells; ~20+ for accurate forces.",
+    "Lattice velocity": "Inflow speed in lattice units.",
+    "Mach / tau": (
+        "Mach: keep below ~0.1 for accuracy. tau: relaxation time; close to "
+        "0.5 is unstable (needs tau >= 0.51), 0.55-1 is comfortable."
+    ),
+    "Re physical": "Reynolds number of the real flow, U L / ν.",
+    "Re simulated": (
+        "Reynolds number the lattice runs at. A ratio other than 1 means an Re "
+        "override is active: see 'About Re override'."
+    ),
+}
+RE_OVERRIDE_TEXT = """\
+**Why.** A lattice can only run up to a maximum Re (tau must stay ≥ 0.51).
+Above it, either add cells (cost grows about with the cube) or simulate a
+lower Re with an override: the run then uses a higher viscosity.
+
+**What you get.** Forces are scaled to SI with the dynamic pressure ρU², so
+the results are effectively *force coefficients at the simulated Re*.
+
+**Still useful for**
+
+- ranking design variants against each other (optimization screening),
+- pressure-dominated loads on bluff bodies (Cd changes little above Re ~10³),
+- where stress peaks sit and how the structure deforms,
+- checking the set-up before an expensive run.
+
+**Not reliable for**
+
+- absolute drag of streamlined bodies (friction drag depends strongly on Re),
+- lift/drag ratio of airfoils, separation and stall,
+- shedding frequency (Strouhal number) and transition effects.
+
+A different flow regime (steady, vortex shedding, turbulent) is a different
+flow, not a less accurate one: keep the simulated Re in the regime of the real
+one, and check that results or rankings hold for 2–3 override values.
+"""
+
+
+def re_override_note(re_simulated: float, re_physical: float) -> str | None:
+    """Describes an active Re override in one line.
+
+    Args:
+        re_simulated: Reynolds number of the lattice run.
+        re_physical: Reynolds number of the physical case.
+
+    Returns:
+        E.g. ``"Re override: 100 instead of 1.33e+05"``, or ``None`` when the
+        two match.
+    """
+    if math.isclose(re_simulated, re_physical, rel_tol=1e-9):
+        return None
+    return f"Re override: {re_simulated:.4g} instead of {re_physical:.4g}"
+
+
 CUSTOM_MATERIAL = "custom"
 MATERIAL_FIELDS: tuple[Field, ...] = (
-    Field("youngs_modulus", "Young's modulus", "Pa", 70e9, 0.0),
-    Field("poisson_ratio", "Poisson's ratio", "", 0.3, -0.99, 0.01),
-    Field("density", "Density", "kg/m³", 2700.0, 0.0),
-    Field("yield_strength", "Yield strength", "Pa", None, 0.0, optional=True),
+    Field(
+        "youngs_modulus",
+        "Young's modulus",
+        "Pa",
+        70e9,
+        0.0,
+        help="Stiffness: sets how far the body deforms under the flow loads.",
+    ),
+    Field(
+        "poisson_ratio",
+        "Poisson's ratio",
+        "",
+        0.3,
+        -0.99,
+        0.01,
+        help="Lateral contraction under tension; about 0.3 for metals, "
+        "close to 0.5 for rubber.",
+    ),
+    Field(
+        "density",
+        "Density",
+        "kg/m³",
+        2700.0,
+        0.0,
+        help="Material density; not used by the static analysis yet.",
+    ),
+    Field(
+        "yield_strength",
+        "Yield strength",
+        "Pa",
+        None,
+        0.0,
+        optional=True,
+        help="Stress at which the material yields; when set, results report "
+        "the safety factor against it.",
+    ),
 )
 
 NUMERICS_FIELDS: tuple[Field, ...] = (
-    Field("cells_per_length", "Cells per reference length", "", 40.0, 1.0, 1.0),
-    Field("u_lattice", "Lattice velocity", "", 0.05, 0.001, 0.01),
-    Field("reference_length", "Reference length", "m", None, 0.0, optional=True),
-    Field("re_override", "Re override", "", None, 0.0, optional=True),
+    Field(
+        "cells_per_length",
+        "Cells per reference length",
+        "",
+        40.0,
+        1.0,
+        1.0,
+        help="Resolution: lattice cells across the reference length. More "
+        "cells are more accurate and reach a higher Re, but the cost grows "
+        "about with its cube. Use at least ~20; raise it for thin bodies or "
+        "high Re.",
+    ),
+    Field(
+        "u_lattice",
+        "Lattice velocity",
+        "",
+        0.05,
+        0.001,
+        0.01,
+        help="Inflow speed in lattice units; sets the Mach number (u / 0.577) "
+        "and the time step. Lower is more accurate but needs more steps; "
+        "higher is faster and reaches a higher Re. Keep 0.02-0.1.",
+    ),
+    Field(
+        "reference_length",
+        "Reference length",
+        "m",
+        None,
+        0.0,
+        optional=True,
+        help="Length that defines Re and the resolution. Empty uses the first "
+        "body's size (diameter, chord, ...).",
+    ),
+    Field(
+        "re_override",
+        "Re override",
+        "",
+        None,
+        0.0,
+        optional=True,
+        help="Reynolds number to simulate instead of the physical one. Leave "
+        "empty to simulate the real Re; set it only when the lattice cannot "
+        "reach it (tau error). See 'About Re override'.",
+    ),
 )
 RUN_FIELDS: tuple[Field, ...] = (
-    Field("max_steps", "Max spin-up steps", "", 30000, 0.0, 1000.0),
-    Field("chunk", "Chunk", "steps", 100, 1.0, 10.0),
-    Field("window", "Steady window", "steps", 1000, 1.0, 100.0),
-    Field("rtol", "Steady tolerance", "", 2e-3, 0.0, 1e-3),
-    Field("average_steps", "Averaging", "steps", 2000, 1.0, 100.0),
-    Field("sample_every", "Sample every", "steps", 10, 1.0, 1.0),
-    Field("snapshot_every", "Snapshot every", "steps", 200, 1.0, 10.0),
+    Field(
+        "max_steps",
+        "Max spin-up steps",
+        "",
+        30000,
+        0.0,
+        1000.0,
+        help="Cap on the steps before averaging starts, steady or not. Raise "
+        "it if forces are still drifting when averaging starts.",
+    ),
+    Field(
+        "chunk",
+        "Chunk",
+        "steps",
+        100,
+        1.0,
+        10.0,
+        help="Steps between force samples during spin-up (and live updates). "
+        "Rarely needs changing.",
+    ),
+    Field(
+        "window",
+        "Steady window",
+        "steps",
+        1000,
+        1.0,
+        100.0,
+        help="Steady-state test compares the mean forces of two windows of "
+        "this length. For vortex shedding, make it several shedding periods "
+        "long.",
+    ),
+    Field(
+        "rtol",
+        "Steady tolerance",
+        "",
+        2e-3,
+        0.0,
+        1e-3,
+        help="Relative change of the window-mean forces that counts as "
+        "steady. Smaller is stricter and runs longer.",
+    ),
+    Field(
+        "average_steps",
+        "Averaging",
+        "steps",
+        2000,
+        1.0,
+        100.0,
+        help="Steps over which the loads are averaged for the structure. For "
+        "unsteady flow, cover several shedding periods.",
+    ),
+    Field(
+        "sample_every",
+        "Sample every",
+        "steps",
+        10,
+        1.0,
+        1.0,
+        help="Steps between load samples in the averaging window.",
+    ),
+    Field(
+        "snapshot_every",
+        "Snapshot every",
+        "steps",
+        200,
+        1.0,
+        10.0,
+        help="Steps between kept load snapshots, used for the peak stress of "
+        "unsteady loads; a multiple of 'Sample every'.",
+    ),
 )
 INTEGER_KEYS = frozenset(
     {"max_steps", "chunk", "window", "average_steps", "sample_every", "snapshot_every"}
